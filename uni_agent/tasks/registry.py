@@ -29,6 +29,7 @@ TASK_MODULES: dict[str, str] = {
     "hotpotqa": "uni_agent.tasks.hotpotqa.task",
     "deepeyes": "uni_agent.tasks.deepeyes.task",
     "terminal_bench": "uni_agent.tasks.terminal_bench.task",
+    "ascendc_operator": "uni_agent.tasks.ascendc.task",
     "npu_triton_kernel": "uni_agent.tasks.kernel_bench.task",
 }
 
