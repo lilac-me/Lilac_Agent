@@ -61,6 +61,8 @@ def bind_topology(original: dict, assets: Path, source_profile: str) -> dict:
     rollout["default_operator_profile"] = "uni_agent_ascendc"
     for node in topology["gateway"]["nodes"]:
         node.pop("session_affinity_release_url", None)
+        # Polar's schema requires an inference URL. This dedicated node only serves operator controls.
+        node["inference"]["base_url"] = "http://127.0.0.1:1"
     return topology
 
 

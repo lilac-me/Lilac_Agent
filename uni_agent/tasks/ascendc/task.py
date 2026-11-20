@@ -27,6 +27,8 @@ def operator_name(value: object) -> str:
 
 
 class AscendCTaskConfig(TaskConfig):
+    # Polar creates and tears down both the agent and judge containers.
+    sandbox: None = None
     poll_seconds: float = Field(default=3, gt=0)
     # Includes time in the queue, the agent budget and the independent judge budget.
     wait_seconds: float = Field(default=32400, gt=0)
@@ -65,7 +67,15 @@ async def _run_polar(client: httpx.AsyncClient, payload: dict, poll_seconds: flo
     if response.json().get("task_id") != task_id:
         raise RuntimeError("Polar acknowledged a different task ID")
     while True:
-        response = await client.get(f"rollout/task/{task_id}")
+        try:
+            response = await client.get(f"rollout/task/{task_id}")
+        except httpx.TransportError:
+            # Polling is idempotent. Keep the same sandbox and trajectory through a brief disconnect.
+            await asyncio.sleep(poll_seconds)
+            continue
+        if response.status_code in (502, 503, 504):
+            await asyncio.sleep(poll_seconds)
+            continue
         response.raise_for_status()
         status = response.json()
         if status["status"] != "running":
@@ -79,6 +89,8 @@ class AscendCOperatorTask(Task):
 
     async def run(self) -> TaskResult:
         cfg = self.config
+        if cfg.agent.name != "claude_code":
+            raise ValueError("The AscendC Polar profile uses the Claude Code harness")
         op_name = operator_name(cfg.metadata.get("op_name"))
         if len(cfg.prompt) != 1 or cfg.prompt[0].get("role") != "user":
             raise ValueError("AscendC requires the original single user instruction")
