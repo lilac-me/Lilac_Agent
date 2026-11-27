@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from .base import ExecResult, ImageMap, ImageMount, Sandbox, SandboxBackend, SandboxConfig
 
-# Host-local provider is stdlib-only: import (and register) it eagerly. Heavier
-# providers (e.g. ``modal``) stay lazy via the registry's module map.
+# Host-local provider is stdlib-only: import (and register) it eagerly.
+# Additional providers can be registered by site integrations.
 from .local import LocalSandbox
 from .registry import build_sandbox
 

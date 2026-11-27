@@ -1,1 +1,0 @@
-"""Harbor CLI task integration."""

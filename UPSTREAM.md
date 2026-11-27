@@ -1,6 +1,6 @@
 # 来源与版本
 
-Lilac Agent 将此前交付的 AscendC Agentic RL 实现整理为单仓库部署版本。Python 包名继续使用 `uni_agent` 和 `verl`，避免改变已经验证的入口。
+Lilac Agent 将此前交付的 AscendC Agentic RL 实现整理为可复现的核心训练版本。Python 包名继续使用 `uni_agent` 和 `verl`，避免改变已经验证的入口。
 
 | 组件 | 来源 / 基线 |
 |---|---|
@@ -9,10 +9,12 @@ Lilac Agent 将此前交付的 AscendC Agentic RL 实现整理为单仓库部署
 | Polar（外部依赖） | `https://github.com/BryanChen408/ProRL-Agent-Server`；`e57fa7022c61045065cfb49a3cc3d48df1022f3a` |
 | KernelGen（外部数据） | `https://gitcode.com/Ascend/ascendc-kernelgen-data`；`902a00e7c9492c15f4f8378017b57674fe6e8573` |
 
-本仓库保留 Uni-Agent 祖先提交，把配套 `verl/` 作为普通源码目录纳入首版提交，包含其 LICENSE、版权和修改后的源码；这样只 clone 本仓库即可得到实际使用的后端。原开发仓库及其 verl Git 状态保持原样，未重置历史。
+`core/ascendc` 从首版 `de87d471273b7beb23a6e97650a403e4a8db8dfb` 建立，保留 Uni-Agent 祖先提交。`main` 和 `lilac-v0.1.0` 保留完整首版。
 
-原 verl 的可选 `recipe` 子模块不用于本 AscendC 入口，未包含在源码目录中；其基线引用为 `verl-project/verl-recipe@e7f889574b8301cc0f0fc1d57c6d67f31ffeb689`。如使用这些额外 recipe，单独获取对应源码。
+本分支维护 Uni-Agent 中的 AscendC、Gateway、framework、skills、最小 Agent/工具/本地沙箱抽象，以及独立 Polar 判题控制器。训练 recipe 从原 quickstart 移到 `examples/ascendc_operator/recipe_npu.sh`，正式配置的训练参数保持一致。
 
-上游 GitHub Actions 工作流归档于 `.github/upstream-workflows/`，部署 NPU、发布镜像等需站点专用配置，未在这个新私仓自动启用。原 Uni-Agent README 保留在 `README.upstream.md`。
+verl 由 `scripts/bootstrap_verl.py` 按 `upstream.lock.json` 拉取固定提交，再应用 `patches/verl-ascend.patch`：4 个运行时文件和 1 个位置编码回归测试。保留 VeOmni/FSDP2/offload 适配、TransferQueue M-RoPE 布局修复和 vLLM 端口分配。GDN Ulysses CP、chunk loss 的镜像依赖仍见部署指南。生成的 `verl/` 不纳入本仓库；原始版权和 LICENSE 随官方 checkout 保留。
 
-实际原生判题证据位于 `docs/ascendc/evidence/acceptance.json`；控制器恢复记录和源码包恢复记录也在同目录。后者描述原交付包的逐文件核验，首版仓库的 README、来源说明、工作流归档和 verl 打包布局是发布整理变更。
+上游可选 `recipe` 子模块不用于此入口，bootstrap 不初始化它。Polar、cannbot skills、CANN SDK、数据和模型仍按部署指南在站点单独配置。
+
+`docs/ascendc/evidence/` 保存首版真卡和恢复验收记录，属于历史验证证据；本次精简验证见 `docs/CORE.zh-CN.md`，不把 CPU 回归表述为新一轮 NPU 训练。

@@ -17,12 +17,6 @@ SANDBOX_REGISTRY: dict[str, type[Sandbox]] = {}
 #: provider name -> module that defines (and registers) it, for lazy loading.
 SANDBOX_MODULES: dict[str, str] = {
     "local": "uni_agent.sandbox.local",
-    "docker": "uni_agent.sandbox.docker",
-    "e2b": "uni_agent.sandbox.e2b",
-    "modal": "uni_agent.sandbox.modal",
-    "vefaas": "uni_agent.sandbox.vefaas",
-    "openyuanrong": "uni_agent.sandbox.openyuanrong",
-    "agent_dx": "uni_agent.sandbox.agent_dx",
 }
 
 

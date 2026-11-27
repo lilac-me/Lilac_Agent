@@ -15,6 +15,14 @@ from uni_agent.sandbox.registry import SANDBOX_REGISTRY
 from uni_agent.tasks import TaskConfig, TaskResult
 
 
+@pytest.fixture
+def reverse_tunnel(monkeypatch):
+    class TunnelSandbox(Sandbox):
+        supports_reverse_tunnel = True
+
+    monkeypatch.setitem(SANDBOX_REGISTRY, "test_tunnel", TunnelSandbox)
+
+
 @pytest.mark.cpu
 @pytest.mark.level0
 def test_rewrite_gateway_url_replaces_host_with_tunnel_port():
@@ -43,9 +51,9 @@ def test_extract_upstream_none_without_port():
 
 @pytest.mark.cpu
 @pytest.mark.level0
-def test_inject_gateway_tunnel_rewrites_upstream_and_base_url():
+def test_inject_gateway_tunnel_rewrites_upstream_and_base_url(reverse_tunnel):
     task = {
-        "sandbox": {"provider": "openyuanrong", "sandbox_kwargs": {"proxy_port": 38197, "image": "x"}},
+        "sandbox": {"provider": "test_tunnel", "sandbox_kwargs": {"proxy_port": 38197, "image": "x"}},
         "agent": {"step_limit": 10},
     }
     merged = _inject_gateway_tunnel(task, "http://gateway.example:40169/sessions/abc/v1")
@@ -59,40 +67,11 @@ def test_inject_gateway_tunnel_rewrites_upstream_and_base_url():
 
 @pytest.mark.cpu
 @pytest.mark.level1
-@pytest.mark.parametrize(
-    ("base_url", "expected"),
-    [
-        ("https://gateway.example:443/sessions/abc/v1", "https://gateway.example:443"),
-        ("http://[::1]:8000/sessions/abc/v1", "[::1]:8000"),
-        ("https://[2001:db8::1]:443/v1", "https://[2001:db8::1]:443"),
-        ("https://gateway.example/v1", "https://gateway.example:443"),
-        ("http://gateway.example/v1", "gateway.example:80"),
-    ],
-)
-def test_agent_dx_tunnel_preserves_https_and_ipv6(base_url, expected):
-    task = {"sandbox": {"provider": "agent_dx", "sandbox_kwargs": {"proxy_port": 38197}}}
-    merged = _inject_gateway_tunnel(task, base_url)
-    assert merged["sandbox"]["sandbox_kwargs"]["upstream"] == expected
-    assert merged["agent"]["model"]["base_url"].startswith("http://127.0.0.1:38197/")
-    assert "upstream" not in task["sandbox"]["sandbox_kwargs"]
-
-
-@pytest.mark.cpu
-@pytest.mark.level1
 @pytest.mark.parametrize("port", [True, 0, -1, 1, 65536, "38197"])
-def test_tunnel_rejects_invalid_proxy_port(port):
-    task = {"sandbox": {"provider": "agent_dx", "sandbox_kwargs": {"proxy_port": port}}}
+def test_tunnel_rejects_invalid_proxy_port(port, reverse_tunnel):
+    task = {"sandbox": {"provider": "test_tunnel", "sandbox_kwargs": {"proxy_port": port}}}
     with pytest.raises(ValueError, match="proxy_port"):
         _inject_gateway_tunnel(task, "http://gateway:8000/v1")
-
-
-@pytest.mark.cpu
-@pytest.mark.level1
-@pytest.mark.parametrize("url", ["ftp://gateway:123/v1", "http:/v1", "https://user:secret@gateway/v1"])
-def test_agent_dx_tunnel_rejects_unsupported_or_credentialed_urls(url):
-    task = {"sandbox": {"provider": "agent_dx", "sandbox_kwargs": {"proxy_port": 38197}}}
-    with pytest.raises(ValueError, match="HTTP\\(S\\) base_url without embedded credentials"):
-        _inject_gateway_tunnel(task, url)
 
 
 @pytest.mark.cpu
@@ -115,15 +94,15 @@ def test_gateway_tunnel_uses_provider_owned_upstream_format(monkeypatch):
 
 @pytest.mark.cpu
 @pytest.mark.level0
-def test_inject_gateway_tunnel_raises_without_port():
-    task = {"sandbox": {"provider": "openyuanrong", "sandbox_kwargs": {"proxy_port": 38197}}}
+def test_inject_gateway_tunnel_raises_without_port(reverse_tunnel):
+    task = {"sandbox": {"provider": "test_tunnel", "sandbox_kwargs": {"proxy_port": 38197}}}
     with pytest.raises(ValueError, match="cannot derive gateway tunnel upstream"):
         _inject_gateway_tunnel(task, "http://gateway.example/v1")
 
 
 @pytest.mark.cpu
 @pytest.mark.level0
-def test_inject_gateway_tunnel_rejects_non_yuanrong_sandbox():
+def test_inject_gateway_tunnel_rejects_unsupported_sandbox():
     task = {"sandbox": {"provider": "local", "sandbox_kwargs": {"proxy_port": 38197}}}
     with pytest.raises(ValueError, match="supports_reverse_tunnel=True"):
         _inject_gateway_tunnel(task, "http://gateway.example:40169/v1")

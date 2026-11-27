@@ -1,0 +1,284 @@
+diff --git a/verl/utils/tensordict_utils.py b/verl/utils/tensordict_utils.py
+index 91d82b1..991bcff 100644
+--- a/verl/utils/tensordict_utils.py
++++ b/verl/utils/tensordict_utils.py
+@@ -177,9 +177,7 @@ def nested_tensor_from_tensor_list(tensors: list[torch.Tensor], ragged_idx: int
+     offsets = torch.zeros(len(tensors) + 1, dtype=torch.long, device=values.device)
+     torch.cumsum(lengths, dim=0, out=offsets[1:])
+ 
+-    nested_tensor = torch.nested.nested_tensor_from_jagged(values=values, offsets=offsets)
+-    nested_tensor._ragged_idx = ragged_idx
+-    return nested_tensor
++    return torch.nested.nested_tensor_from_jagged(values=values, offsets=offsets, jagged_dim=ragged_idx)
+ 
+ 
+ def concat_nested_tensors(tensors: list[torch.Tensor]) -> torch.Tensor:
+@@ -908,11 +906,32 @@ def contiguous(data: TensorDict) -> TensorDict:
+ 
+ 
+ def maybe_fix_3d_position_ids(data: TensorDict):
+-    # note for tensordict with pickle/unpickle. nested tensor in tensordict after consolidate and pickle/unpickle
+-    # will incur indexing error for ragged tensor. This only happens when using 3D position ids in VLMs.
+-    # This is likely a bug in tensordict. As a workaround, we manually set _ragged_index.
+-    if "position_ids" in data.keys() and data["position_ids"].dim() == 3 and data["position_ids"].is_nested:
+-        data["position_ids"]._ragged_idx = 2
++    """Restore M-RoPE's sequence-ragged layout after TransferQueue reconstruction.
++
++    Equal-length [rope_dim, sequence] rows are packed by as_nested_tensor along
++    rope_dim, with values [batch * rope_dim, sequence]. Changing _ragged_idx
++    alone cannot transpose/repack that storage and silently misaligns tokens.
++    Rebuild from the actual stored rows, also supporting the strided fallback
++    used by the queue for variable sequence lengths.
++    """
++    pos = data.get("position_ids")
++    if not isinstance(pos, torch.Tensor) or pos.dim() != 3 or not pos.is_nested:
++        return
++    if pos.layout == torch.jagged:
++        values, offsets = pos.values(), pos.offsets().tolist()
++        # Public construction maintains both the shape metadata and storage.
++        axis = pos._ragged_idx - 1
++        if offsets[-1] != values.shape[axis]:
++            raise ValueError("M-RoPE nested offsets do not match their storage dimension")
++        rows = [values.narrow(axis, a, b - a) for a, b in zip(offsets[:-1], offsets[1:], strict=True)]
++    else:
++        rows = list(pos.unbind())
++    input_ids = data.get("input_ids")
++    if input_ids is not None:
++        lengths = [row.numel() for row in input_ids.unbind()]
++        if len(rows) != len(lengths) or any(row.shape[-1] != n for row, n in zip(rows, lengths, strict=True)):
++            raise ValueError("M-RoPE position rows do not match the input token lengths")
++    data["position_ids"] = nested_tensor_from_tensor_list(rows, ragged_idx=2)
+ 
+ 
+ def list_of_dict_to_tensordict(list_of_dicts: list[dict[str, Any]]) -> TensorDict:
+diff --git a/verl/workers/engine/veomni/transformer_impl.py b/verl/workers/engine/veomni/transformer_impl.py
+index 41dbcb8..7b9b2d4 100644
+--- a/verl/workers/engine/veomni/transformer_impl.py
++++ b/verl/workers/engine/veomni/transformer_impl.py
+@@ -13,6 +13,7 @@
+ # limitations under the License.
+ 
+ 
++import inspect
+ import logging
+ from contextlib import nullcontext
+ from dataclasses import dataclass, field, fields
+@@ -35,7 +36,7 @@ from verl.trainer.config import CheckpointConfig
+ from verl.utils import tensordict_utils as tu
+ from verl.utils.checkpoint.fsdp_checkpoint_manager import FSDPCheckpointManager
+ from verl.utils.device import get_device_id, get_device_name
+-from verl.utils.fsdp_utils import fsdp_version
++from verl.utils.fsdp_utils import fsdp2_clip_grad_norm_, fsdp_version
+ from verl.utils.model import convert_weight_keys
+ from verl.utils.profiler import log_gpu_memory_usage
+ from verl.utils.ulysses import (
+@@ -164,23 +165,31 @@ class VeOmniEngine(FSDPEngine):
+             data_parallel_replicate_size = dp_size // fsdp_size
+             data_parallel_shard_size = fsdp_size
+ 
+-        accelerator = AcceleratorConfig(
++        mesh_config = dict(
+             dp_replicate_size=data_parallel_replicate_size,
+             dp_shard_size=data_parallel_shard_size,
+-            ep_size=self.engine_config.expert_parallel_size,
+             ulysses_size=self.engine_config.ulysses_parallel_size,
+-            init_device=self.engine_config.init_device,
+-            fsdp_config=FSDPConfig(fsdp_mode=self.data_parallel_mode),
+         )
+-        if accelerator.dp_size != dp_size:
+-            raise ValueError(
+-                f"VeOmni derived dp_size={accelerator.dp_size} from WORLD_SIZE, "
+-                f"but the distributed process group requires dp_size={dp_size}."
++        if hasattr(parallel_state, "init_parallel_state_from_config"):
++            accelerator = AcceleratorConfig(
++                **mesh_config, ep_size=self.engine_config.expert_parallel_size,
++                init_device=self.engine_config.init_device,
++                fsdp_config=FSDPConfig(fsdp_mode=self.data_parallel_mode),
+             )
+-        # Actor and reference engines may initialize in the same process.
+-        # Keep their meshes unnamed so the trainer's 'base' registry entry
+-        # cannot cause a later engine's topology to be silently ignored.
+-        parallel_state.init_parallel_state_from_config(accelerator, name=None)
++            if accelerator.dp_size != dp_size:
++                raise ValueError(f"VeOmni derived dp_size={accelerator.dp_size}, expected {dp_size}")
++            # Unnamed meshes permit colocating engines with separate topologies.
++            parallel_state.init_parallel_state_from_config(accelerator, name=None)
++        else:
++            # The Ascend Qwen3.5 release exposes the explicit, singleton mesh API.
++            parallel_state.init_parallel_state(
++                **mesh_config, dp_size=dp_size, dp_mode=self.data_parallel_mode,
++                extra_parallel_sizes=(self.engine_config.expert_parallel_size,),
++            )
++            state = parallel_state.get_parallel_state()
++            if (any(getattr(state, key) != value for key, value in mesh_config.items())
++                    or state.ep_size != self.engine_config.expert_parallel_size):
++                raise ValueError("Existing VeOmni parallel state does not match the requested topology")
+ 
+         if self.engine_config.full_determinism:
+             enable_full_determinism(seed=self.engine_config.seed)
+@@ -339,13 +348,29 @@ class VeOmniEngine(FSDPEngine):
+         # Imported lazily so a VeOmni predating stream-based offload only fails when asked for it.
+         from veomni.distributed.async_offload import apply_async_activation_offload
+ 
+-        apply_async_activation_offload(
+-            module,
+-            list(self.engine_config.activation_offload_modules),
+-            host_cache_limit_bytes=int(self.engine_config.activation_offload_host_cache_limit_gb * 1024**3),
+-        )
++        plan = list(self.engine_config.activation_offload_modules)
++        kwargs = {}
++        if "host_cache_limit_bytes" in inspect.signature(apply_async_activation_offload).parameters:
++            kwargs["host_cache_limit_bytes"] = int(self.engine_config.activation_offload_host_cache_limit_gb * 1024**3)
++        elif not plan:
++            raise ValueError("This VeOmni version requires an explicit activation_offload_modules plan")
++        # Older NPU VeOmni has no reusable host-buffer cache and accepts only
++        # the module plan; do not pass the newer cache-control keyword to it.
++        apply_async_activation_offload(module, plan, **kwargs)
+         log_gpu_memory_usage("After apply async activation offload", logger=logger)
+ 
++    def _place_fsdp_offload_buffers(self, module):
++        if not self._uses_fsdp2_cpu_offload_policy:
++            return
++        # VeOmni materializes the whole model on CPU for native FSDP2
++        # offload, including non-persistent RoPE buffers. FSDP2 moves
++        # parameter shards during forward but does not manage these buffers.
++        # Keep them on the compute device without moving parameter storage.
++        device = get_device_id()
++        for child in module.modules():
++            for name, buffer in child.named_buffers(recurse=False):
++                setattr(child, name, buffer.to(device))
++
+     def _build_model_optimizer(self):
+         # build_foundation_model runs apply_ops_config(ops_implementation)
+         # before constructing the model, so per-model device_patch files see
+@@ -385,6 +410,7 @@ class VeOmniEngine(FSDPEngine):
+             broadcast_model_weights_from_rank0=True,
+             fqn_to_index_mapping=load_safetensors_index(self.model_config.local_path),
+         )
++        self._place_fsdp_offload_buffers(module)
+         log_gpu_memory_usage("After parallelize model", logger=logger)
+ 
+         if not self.engine_config.forward_only:
+@@ -404,7 +430,9 @@ class VeOmniEngine(FSDPEngine):
+         """
+         Perform an optimization step using the optimizer.
+         """
+-        if hasattr(self.module, "clip_grad_norm_"):
++        if getattr(self, "_uses_fsdp2_cpu_offload_policy", False):
++            grad_norm = fsdp2_clip_grad_norm_(self.module.parameters(), max_norm=self.optimizer_config.clip_grad)
++        elif hasattr(self.module, "clip_grad_norm_"):
+             grad_norm = self.module.clip_grad_norm_(self.optimizer_config.clip_grad)
+         else:
+             grad_norm = torch.nn.utils.clip_grad_norm_(self.module.parameters(), self.optimizer_config.clip_grad)
+@@ -543,6 +571,10 @@ class VeOmniEngine(FSDPEngine):
+         device_name = get_device_name()
+ 
+         assert device in (device_name, "cpu")
++        if getattr(self, "_uses_fsdp2_cpu_offload_policy", False):
++            # Native FSDP2 owns parameter/gradient placement. Its optimizer
++            # states stay beside CPU parameter shards, including between steps.
++            return
+         if device == device_name:
+             if model:
+                 load_veomni_model_to_gpu(self.module)
+diff --git a/verl/workers/engine_workers.py b/verl/workers/engine_workers.py
+index 5a80004..c91f280 100644
+--- a/verl/workers/engine_workers.py
++++ b/verl/workers/engine_workers.py
+@@ -397,6 +397,7 @@ class TrainingWorker(Worker, DistProfilerExtension):
+ 
+     @register(dispatch_mode=make_nd_compute_dataproto_dispatch_fn(mesh_name="train"), blocking=False)
+     def infer_batch(self, data: TensorDict) -> TensorDict:
++        maybe_fix_3d_position_ids(data)
+         # add mfu calculator
+         global_token_num = tu.get(data, key="global_token_num")
+         compute_loss = tu.get(data, key="compute_loss", default=True)
+diff --git a/verl/workers/rollout/vllm_rollout/vllm_async_server.py b/verl/workers/rollout/vllm_rollout/vllm_async_server.py
+index 0861955..7d14cac 100644
+--- a/verl/workers/rollout/vllm_rollout/vllm_async_server.py
++++ b/verl/workers/rollout/vllm_rollout/vllm_async_server.py
+@@ -17,6 +17,7 @@ import inspect
+ import json
+ import logging
+ import os
++import socket
+ import time
+ import uuid
+ import zlib
+@@ -482,6 +483,18 @@ class vLLMHttpServer:
+             await self.run_headless(server_args)
+ 
+     async def run_server(self, args: argparse.Namespace):
++        # The deployed NPU vLLM executor supports an explicit rendezvous port
++        # (also used by VIME). Keep colocated replicas out of the ephemeral
++        # range: a released random port can otherwise be claimed during spawn.
++        if os.environ.get("UNI_AGENT_VLLM_DIST_PORT_BASE"):
++            port = int(os.environ["UNI_AGENT_VLLM_DIST_PORT_BASE"]) + self.replica_rank
++            if not 1024 <= port <= 65535:
++                raise ValueError("Invalid per-replica vLLM rendezvous port")
++            with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
++                probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
++                probe.bind(("::", port))
++            os.environ["VLLM_DIST_INIT_PORT"] = str(port)
++            logger.info("vLLM replica %s uses dedicated rendezvous port %s", self.replica_rank, port)
+         engine_args = AsyncEngineArgs.from_cli_args(args)
+         usage_context = UsageContext.OPENAI_API_SERVER
+         vllm_config = engine_args.create_engine_config(usage_context=usage_context)
+diff --git a/tests/utils/test_mrope_queue_layout_on_cpu.py b/tests/utils/test_mrope_queue_layout_on_cpu.py
+new file mode 100644
+index 0000000..fe924b8
+--- /dev/null
++++ b/tests/utils/test_mrope_queue_layout_on_cpu.py
+@@ -0,0 +1,52 @@
++import pickle
++
++import pytest
++import torch
++from tensordict import TensorDict
++
++from verl.utils import tensordict_utils as tu
++from verl.utils.ulysses import ulysses_pad
++
++
++@pytest.mark.parametrize("lengths", [[13, 13, 13], [13, 17, 128], [262144, 262144]])
++@pytest.mark.parametrize("serialized", [False, True])
++def test_queue_position_storage_is_repacked_before_cp(lengths, serialized):
++    # This is the real queue's field-packing implementation, including its
++    # equal-length ragged-axis choice and variable-length strided fallback.
++    from transfer_queue.storage.managers.simple_storage_manager import AsyncSimpleStorageManager
++
++    ids = [torch.arange(n) for n in lengths]
++    positions = [x.repeat(4, 1) + 1000000 * i for i, x in enumerate(ids)]
++    batch = TensorDict(
++        {
++            "input_ids": AsyncSimpleStorageManager._pack_field_values(ids),
++            "position_ids": AsyncSimpleStorageManager._pack_field_values(positions),
++        },
++        batch_size=[len(ids)],
++    )
++    if serialized:
++        batch = pickle.loads(pickle.dumps(batch))
++    tu.maybe_fix_3d_position_ids(batch)
++    assert batch["position_ids"]._ragged_idx == 2
++    assert batch["position_ids"].shape[1] == 4
++    # Training calls the normalizer again; it must be idempotent.
++    tu.maybe_fix_3d_position_ids(batch)
++    for i, micro in enumerate(tu.chunk_tensordict(batch, len(ids))):
++        actual = micro["position_ids"].values()
++        torch.testing.assert_close(actual, positions[i])
++        tokens, pos, pad = ulysses_pad(
++            micro["input_ids"].values().unsqueeze(0), actual.unsqueeze(1), sp_size=4
++        )
++        assert tokens.shape[-1] == pos.shape[-1] == lengths[i] + pad
++
++
++def test_mismatched_positions_are_rejected():
++    batch = TensorDict(
++        {
++            "input_ids": tu.nested_tensor_from_tensor_list([torch.arange(10)]),
++            "position_ids": tu.nested_tensor_from_tensor_list([torch.ones(4, 9)], ragged_idx=2),
++        },
++        batch_size=[1],
++    )
++    with pytest.raises(ValueError, match="input token lengths"):
++        tu.maybe_fix_3d_position_ids(batch)

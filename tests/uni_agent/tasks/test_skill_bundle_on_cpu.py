@@ -1,10 +1,7 @@
-import json
 import subprocess
 
-import httpx
 import pytest
 
-from examples.ascendc_operator.vector_task import generate
 from uni_agent.skills import SkillBundle, prepare_bundle
 
 
@@ -36,22 +33,3 @@ def test_committed_files_and_relative_references(bundle):
             bundle.read("example", path)
     with pytest.raises(ValueError):
         bundle.read("unselected")
-
-
-@pytest.mark.asyncio
-async def test_document_reaches_the_model_and_final_answer_is_submitted(bundle):
-    def backend(request):
-        body = json.loads(request.content)
-        messages = body["messages"]
-        if len(messages) == 1:
-            assert body["tools"][0]["name"] == "read_skill"
-            content = [{"type": "tool_use", "id": "r1", "name": "read_skill", "input": {"skill": "example"}}]
-        else:
-            assert messages[-1]["content"][0]["tool_use_id"] == "r1"
-            assert "references/check.md" in messages[-1]["content"][0]["content"]
-            content = [{"type": "text", "text": "AscendC::Muls(y,x,1.0f,n);"}]
-        return httpx.Response(200, json={"content": content})
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(backend)) as client:
-        source, reads = await generate(client, "http://gateway/messages", "model", [{"role": "user", "content": "GELU"}], bundle)
-    assert source == "AscendC::Muls(y,x,1.0f,n);" and reads == [{"skill": "example"}]

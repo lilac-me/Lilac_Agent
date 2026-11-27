@@ -130,8 +130,6 @@ log
 outputs
 .history
 
-# Commit the reproducible uv environment (other runtime locks remain ignored).
-!uv.lock
 
 # Site credentials and generated runtime state
 .env.*
@@ -142,3 +140,6 @@ training.local.json
 managed-queue/
 managed-episodes/
 .persistence_snapshots/
+
+# Reconstructed, pinned upstream dependency; never vendor it again.
+/verl/

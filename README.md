@@ -1,4 +1,4 @@
-# Lilac Agent
+# Lilac Agent — AscendC 核心分支
 
 基于 Uni-Agent / verl 的 AscendC Agentic RL 框架：输入 PyTorch 算子任务，策略通过 cannbot skills 生成并迭代 AscendC 工程，由独立 Polar NPU 作业编译、校验精度与性能，再用 ladder reward 进行 GRPO 训练。
 
@@ -14,6 +14,8 @@ flowchart LR
   R --> T[verl GRPO / FSDP2 / GDN CP]
   T --> V
 ```
+
+本分支 `core/ascendc` 只维护算子 Agent 训练主链路。完整首版保留在 `main` / `lilac-v0.1.0`。上游 verl 改为固定提交 + 284 行补丁，不再把完整副本纳入本仓库。
 
 ## 从这里开始
 
@@ -35,11 +37,12 @@ flowchart LR
 
 ## 快速使用
 
-先按部署指南配置匹配的 Ascend 镜像、Polar、模型和共享目录。本仓库的 `verl/` 已包含配套修改，正常 clone 即可获得，无需额外获取一个私有 verl 仓库。
+先按部署指南配置匹配的 Ascend 镜像、Polar、模型和共享目录。首次运行 bootstrap 从官方仓库恢复 `upstream.lock.json` 固定的 verl，并应用本仓库补丁；生成的 `verl/` 被 Git 忽略。不会自动覆盖已有修改。
 
 ```bash
-git clone https://github.com/lilac-me/Lilac_Agent.git
+git clone --branch core/ascendc --single-branch --depth 1 https://github.com/lilac-me/Lilac_Agent.git
 cd Lilac_Agent
+python3 scripts/bootstrap_verl.py
 # 在匹配的既有训练环境内安装，避免自动升级镜像依赖：
 uv pip install --no-deps -e ./verl -e .
 
@@ -66,4 +69,4 @@ python -m examples.ascendc_operator.launch train "$RUN_DIR/training.json"
 
 317 个算子目前不是全部真卡验收；首版未执行新的多算子 8 步训练。新任务须完成输入/reference/ABI 与原生判题验收。验收夹具用于验证执行通路，不代表新策略学习成绩，也不放入策略初始 workspace。
 
-本项目沿用上游 Apache-2.0 许可与版权声明。Uni-Agent 原说明保存在 [README.upstream.md](README.upstream.md)，原提交历史保留。
+本项目保留上游 Apache-2.0 许可、版权及原提交历史。[精简范围与验证](docs/CORE.zh-CN.md)说明本分支保留的能力、依赖恢复及与首版的差异。

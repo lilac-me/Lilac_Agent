@@ -8,10 +8,10 @@ themselves, and are built with :func:`get_task` -- from either a config instance
 (dispatched on its ``name``) or a flat ``{"name", ...fields}`` mapping::
 
     from uni_agent.tasks import get_task
-    from uni_agent.tasks.swe_bench.task import SWEBenchTaskConfig
+    from uni_agent.tasks.ascendc.task import AscendCTaskConfig
 
-    task = get_task(SWEBenchTaskConfig(metadata=sample))        # a config instance
-    task = get_task({"name": "swe_bench", "metadata": sample})  # or a flat mapping
+    task = get_task(AscendCTaskConfig(name="ascendc_operator", metadata=sample))        # a config instance
+    task = get_task({"name": "ascendc_operator", "metadata": sample})  # or a flat mapping
     result = await task.run()      # runs one episode (prompt + endpoint live on the config)
 """
 

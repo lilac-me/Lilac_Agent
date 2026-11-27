@@ -1,0 +1,32 @@
+{
+  "verl": {
+    "url": "https://github.com/verl-project/verl.git",
+    "commit": "2bc6ac46043e31855cea194236ff7548c91817c8",
+    "patch": "patches/verl-ascend.patch",
+    "patch_sha256": "717710267a72ad88445d5646fa5efee30892da7d5a02c543d9d44d7c66b4dec3",
+    "modified": [
+      "verl/utils/tensordict_utils.py",
+      "verl/workers/engine/veomni/transformer_impl.py",
+      "verl/workers/engine_workers.py",
+      "verl/workers/rollout/vllm_rollout/vllm_async_server.py"
+    ],
+    "added": [
+      "tests/utils/test_mrope_queue_layout_on_cpu.py"
+    ],
+    "files_sha256": {
+      "verl/utils/tensordict_utils.py": "58510781448b9d6b8a1c417563b3dc302547a1786b05497c7e344cc5f1d80e93",
+      "verl/workers/engine/veomni/transformer_impl.py": "3639a95d3b046dbd7d3c729d05eeb87ef8176fe248295fdd58ed94ca4129b19b",
+      "verl/workers/engine_workers.py": "e633ca55ecea761295ad6e61b5bf5f4c5e646fcde46207a8f63a7ec647b500d2",
+      "verl/workers/rollout/vllm_rollout/vllm_async_server.py": "d1976e543c6fb9d5416baad66dd5fd2ea73f25d1f3900b456334c3f2b4391203",
+      "tests/utils/test_mrope_queue_layout_on_cpu.py": "e226aaf0457f369a7c74c06f2d4ada459070dda6752d1f185ab57bbcf6811574"
+    }
+  },
+  "polar": {
+    "url": "https://github.com/BryanChen408/ProRL-Agent-Server.git",
+    "commit": "e57fa7022c61045065cfb49a3cc3d48df1022f3a"
+  },
+  "kernelgen": {
+    "url": "https://gitcode.com/Ascend/ascendc-kernelgen-data.git",
+    "commit": "902a00e7c9492c15f4f8378017b57674fe6e8573"
+  }
+}

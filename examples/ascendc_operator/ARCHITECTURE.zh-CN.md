@@ -70,7 +70,7 @@ SFT reader 独立处理 Alpaca 和 OpenAI messages，保留工具调用结构并
 
 正式入口 `launch.py` 渲染密集 Qwen/Ascend 配置，显式选用普通 `GatewayAgentFramework`。FSDP2 CPU offload、activation offload、GDN AscendC、Ulysses CP4 和 chunk loss 沿用之前实际跑完 8 步的优化路径。预检按 GDN head 数判断 CP 合法性，不把“有 12 张卡”误当作可以设置 CP12。
 
-训练配置和源代码版本记录写入 deployment 目录。checkpoint 保存 actor/optimizer、data loader 和 TransferQueue；异步上传器保留逐文件回执，重试时复用已经确认的文件，只在完整校验后发布最新恢复点。普通 checkpoint 恢复与初始策略 batch replay 是两条明确分离的路径。
+训练配置和源代码版本记录写入 deployment 目录。checkpoint 保存 actor/optimizer、data loader 和 TransferQueue；异步上传器保留逐文件回执，重试时复用已经确认的文件，只在完整校验后发布最新恢复点。本分支保留普通 checkpoint 恢复；早期初始策略 batch replay 工具留在完整首版，不属于正式入口。
 
 ## 指标解释
 

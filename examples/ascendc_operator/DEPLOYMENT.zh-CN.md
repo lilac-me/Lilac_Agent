@@ -36,7 +36,9 @@ python -m uni_agent.ascendc.sft "$DATASET_ROOT/dataset/agent_dataset/train-00000
 - 训练 worker：已验证的 Qwen 27B Ascend 环境，12 张训练 NPU，TP4 推理、CP4 训练。
 - 持久 CPU 控制机：可访问相同共享目录，运行控制器和远端平台 CLI；判题作业按需申请独立 910B2，最多并发 4 卡，每个作业 1 卡。平台作业本身就是独立执行边界。
 
-当前验证环境沿用 CANN 9.1、vLLM 0.23 系列镜像与已有 VeOmni/FSDP2/GDN 适配。不要在该镜像上直接升级整套训练依赖。使用交付源码及其对应 `verl` 修改，在原生环境中安装 editable 包，例如 `uv pip install --no-deps -e ./verl -e .`。正式部署时以 `deployment/<job>/environment-lock.json` 的实际版本、Git HEAD、diff hash 和未跟踪源码 hash 为准。
+当前验证环境沿用 CANN 9.1、vLLM 0.23 系列镜像与已有 VeOmni/FSDP2/GDN 适配。不要在该镜像上直接升级整套训练依赖。在 `core/ascendc` checkout 内先运行 `python3 scripts/bootstrap_verl.py`，恢复固定提交及必要补丁，再在原生环境安装：`uv pip install --no-deps -e ./verl -e .`。正式部署时以 `deployment/<job>/environment-lock.json` 的实际版本、Git HEAD、diff hash 和未跟踪源码 hash 为准。
+
+离线站点可用 `python3 scripts/bootstrap_verl.py --source /path/to/verl-git-mirror`，镜像必须包含锁定提交。`--check` 只做校验；正式训练入口也会检查 SHA、补丁及修改文件。已有不同版本或个人修改时明确失败，不执行 reset/覆盖。`upstream.lock.json` 固定的是源码，镜像中的 torch/CANN/VeOmni 仍须符合下述环境要求。
 
 本次实际基础镜像为 `hub.byted.org/base/adsinfra_rl:5193d2c0417dacd84eb0629d45da59d1`。训练 worker 核验版本：torch `2.10.0+cpu`（搭配 torch-npu `2.10.0.post4`）、vLLM `0.23.1.dev0+g0fc695fc6.d20260821.empty`、vllm-ascend `0.23.0`、VeOmni `0.1.11`、transformers `5.9.0`、Ray `2.60.0`、TransferQueue `0.1.9`。VeOmni 的 Qwen/GDN 源码由镜像提供，不能用同版本普通 PyPI 包替代。本仓库 `patches/vllm-port.patch` 包含 vLLM executor 固定通信端口补丁，需与 `verl` 的端口分配修改一并使用。
 
