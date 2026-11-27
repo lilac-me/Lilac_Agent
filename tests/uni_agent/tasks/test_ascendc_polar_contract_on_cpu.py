@@ -1,5 +1,6 @@
 """Optional CPU integration with a checkout of the deployed Polar implementation."""
 
+import json
 import os
 import subprocess
 import sys
@@ -41,7 +42,22 @@ async def test_bound_polar_profile_and_native_gateway(tmp_path, monkeypatch):
     profile.write_text(yaml.safe_dump(source))
     subprocess.run([sys.executable, deploy / "tools/load_polar_profile.py", "--repo-root", repo, "--profile", profile],
                    stdout=subprocess.DEVNULL, check=True)
-    topology = bind_topology(yaml.safe_load((tmp_path / "rendered.yaml").read_text()), tmp_path, "operator_npu")
+    original = yaml.safe_load((tmp_path / "rendered.yaml").read_text())
+    topology = bind_topology(original, tmp_path, "operator_npu")
+    bundle = tmp_path / "skill-bundle"
+    (bundle / "example").mkdir(parents=True)
+    (bundle / "example" / "SKILL.md").write_text("example skill")
+    (bundle / "manifest.json").write_text(json.dumps({"commit": "123", "skills": {"example": {"description": "example"}}}))
+    bound = bind_topology(original, tmp_path, "operator_npu", bundle)
+    probe = OperatorSampleRequest(task_id="skill-test", instruction="Build the operator", profile="uni_agent_ascendc",
+                                  sample={"op_name": "1_Add"}, metadata={"uni_agent_endpoint": "http://gateway",
+                                                                       "uni_agent_model": "train-policy"})
+    augmented = expand_operator_sample_request(probe, TopologyConfig.model_validate(bound).rollout)
+    base = expand_operator_sample_request(probe, TopologyConfig.model_validate(topology).rollout)
+    assert augmented.evaluator == base.evaluator
+    assert augmented.runtime.eval_prepare == base.runtime.eval_prepare
+    assert augmented.runtime.prepare[-1].source == str(bundle / "example")
+    assert augmented.runtime.prepare[-1].target.endswith("/.claude/skills/example")
     rollout = TopologyConfig.model_validate(topology).rollout
     backend = SequencedBackend(["candidate"])
     gateway = _GatewayActor(GatewayActorConfig(tokenizer=FakeTokenizer()), backend)

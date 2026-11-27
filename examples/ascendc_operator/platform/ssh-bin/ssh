@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""Give Merlin's SSH subprocess the control host's existing managed identity."""
+import os
+from pathlib import Path
+import sys
+
+identity = Path(os.environ["UNI_AGENT_SSH_IDENTITY"])
+known = Path(os.environ["UNI_AGENT_SSH_KNOWN_HOSTS"])
+if not identity.is_absolute() or not identity.is_file() or not known.is_absolute():
+    raise ValueError("Invalid site SSH identity/known-hosts configuration")
+known.parent.mkdir(parents=True, exist_ok=True)
+# OpenSSH takes the first scalar option, overriding older Merlin CLI's permissive
+# defaults. New disposable pods are recorded once; changed host keys are rejected.
+os.execv("/usr/bin/ssh", ["ssh", "-i", str(identity), "-o", "IdentitiesOnly=yes",
+         "-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile="+str(known), *sys.argv[1:]])

@@ -1,0 +1,73 @@
+#include "kernel_operator.h"
+#include "lib/math/erf.h"
+
+using namespace AscendC;
+constexpr uint32_t TILE = 512;
+
+template<class T>
+__aicore__ inline void compute_gelu(GM_ADDR input, GM_ADDR output, uint32_t size) {
+    TPipe pipe;
+    TQue<QuePosition::VECIN, 1> inq;
+    TQue<QuePosition::VECOUT, 1> outq;
+    TBuf<QuePosition::VECCALC> temp, erfWorkspace;
+    pipe.InitBuffer(inq, 1, TILE * sizeof(T));
+    pipe.InitBuffer(outq, 1, TILE * sizeof(T));
+    pipe.InitBuffer(temp, 6 * TILE * sizeof(float));
+    pipe.InitBuffer(erfWorkspace, 32768);
+    GlobalTensor<T> inputGm, outputGm;
+    inputGm.SetGlobalBuffer((__gm__ T *)input, size);
+    outputGm.SetGlobalBuffer((__gm__ T *)output, size);
+    auto storage = temp.Get<float>();
+    auto x = storage[0];
+    auto y = storage[TILE];
+    auto t0 = storage[2*TILE];
+    auto t1 = storage[3*TILE];
+    auto t2 = storage[4*TILE];
+    auto t3 = storage[5*TILE];
+    for (uint32_t base = GetBlockIdx() * TILE; base < size; base += GetBlockNum() * TILE) {
+        uint32_t n = (size - base < TILE) ? size - base : TILE;
+        DataCopyExtParams copy{1, static_cast<uint32_t>(n * sizeof(T)), 0, 0, 0};
+        DataCopyPadExtParams<T> pad{false, 0, 0, 0};
+        auto buf = inq.AllocTensor<T>();
+        DataCopyPad(buf, inputGm[base], copy, pad);
+        inq.EnQue(buf);
+        auto values = inq.DeQue<T>();
+        if constexpr (AscendC::IsSameType<T,float>::value) {
+            Adds(x, values, 0.0f, n);
+        } else {
+            Cast(x, values, RoundMode::CAST_NONE, n);
+        }
+        PipeBarrier<PIPE_V>();
+        /* GENERATED_ASCENDC_BODY */
+        auto result = outq.AllocTensor<T>();
+        if constexpr (AscendC::IsSameType<T,float>::value) {
+            Adds(result, y, 0.0f, n);
+        } else {
+            Cast(result, y, RoundMode::CAST_RINT, n);
+        }
+        outq.EnQue(result);
+        auto ready = outq.DeQue<T>();
+        DataCopyPad(outputGm[base], ready, copy);
+        outq.FreeTensor(ready);
+        inq.FreeTensor(values);
+        PipeBarrier<PIPE_ALL>();
+    }
+}
+
+extern "C" __global__ __aicore__ void gelu_f32(GM_ADDR x, GM_ADDR y, uint32_t n) {
+    compute_gelu<float>(x, y, n);
+}
+extern "C" __global__ __aicore__ void gelu_f16(GM_ADDR x, GM_ADDR y, uint32_t n) {
+    compute_gelu<half>(x, y, n);
+}
+extern "C" __global__ __aicore__ void gelu_bf16(GM_ADDR x, GM_ADDR y, uint32_t n) {
+    compute_gelu<bfloat16_t>(x, y, n);
+}
+
+extern "C" void launch_gelu(void* stream, void* x, void* y, uint32_t n, uint32_t dtype) {
+    uint32_t grid = (n + TILE - 1) / TILE;
+    if (grid > 32) grid = 32;
+    if (dtype == 0) gelu_f32<<<grid, nullptr, stream>>>((uint8_t*)x, (uint8_t*)y, n);
+    else if (dtype == 1) gelu_f16<<<grid, nullptr, stream>>>((uint8_t*)x, (uint8_t*)y, n);
+    else gelu_bf16<<<grid, nullptr, stream>>>((uint8_t*)x, (uint8_t*)y, n);
+}

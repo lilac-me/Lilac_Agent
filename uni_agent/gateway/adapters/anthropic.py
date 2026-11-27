@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import copy
+import hashlib
 import json
 import logging
 import re
 import secrets
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from fastapi.responses import StreamingResponse
@@ -78,14 +80,17 @@ def _tool_call_input(arguments: Any) -> dict[str, Any]:
     return {}
 
 
+def _reasoning_signature(text: str) -> str:
+    """Match Polar's deterministic replay marker for self-hosted thinking blocks."""
+    digest = hashlib.sha256(text.encode()).digest()
+    return "sg_polar_" + base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
 def _outcome_to_blocks(assistant_msg: dict[str, Any]) -> list[dict[str, Any]]:
     blocks: list[dict[str, Any]] = []
-    # Outbound thinking/reasoning is intentionally not synthesized here:
-    # `assistant_msg` from session/decode currently has no `reasoning_content`
-    # field, and adding outbound wrapping before there is a producer would be
-    # defensive code at a trusted boundary (AGENTS §4 rule 3). When session
-    # decode grows reasoning_content, mirror OpenAI streaming and emit Anthropic
-    # thinking blocks at that point.
+    reasoning = assistant_msg.get("reasoning_content")
+    if isinstance(reasoning, str) and reasoning:
+        blocks.append({"type": "thinking", "thinking": reasoning, "signature": _reasoning_signature(reasoning)})
     content = assistant_msg.get("content")
     if isinstance(content, str) and content:
         blocks.append({"type": "text", "text": content})
@@ -160,11 +165,17 @@ def anthropic_stream_response(outcome: GenerationOutcome, *, model: str) -> Stre
             if block["type"] == "text":
                 start = {"type": "text", "text": ""}
                 delta = {"type": "text_delta", "text": block["text"]}
+            elif block["type"] == "thinking":
+                start = {"type": "thinking", "thinking": "", "signature": ""}
+                delta = {"type": "thinking_delta", "thinking": block["thinking"]}
             else:
                 start = {"type": "tool_use", "id": block["id"], "name": block["name"], "input": {}}
                 delta = {"type": "input_json_delta", "partial_json": json.dumps(block["input"], ensure_ascii=False)}
             yield _event("content_block_start", {"type": "content_block_start", "index": idx, "content_block": start})
             yield _event("content_block_delta", {"type": "content_block_delta", "index": idx, "delta": delta})
+            if block["type"] == "thinking":
+                yield _event("content_block_delta", {"type": "content_block_delta", "index": idx,
+                             "delta": {"type": "signature_delta", "signature": block["signature"]}})
             yield _event("content_block_stop", {"type": "content_block_stop", "index": idx})
         yield _event(
             "message_delta",
@@ -330,6 +341,7 @@ def _assistant_message_from_content(content: Any) -> dict[str, Any]:
         raise MalformedRequestError("assistant content must be a string or block list")
 
     texts: list[str] = []
+    thoughts: list[str] = []
     tool_calls: list[dict[str, Any]] = []
     for block in content:
         if not isinstance(block, dict):
@@ -358,12 +370,11 @@ def _assistant_message_from_content(content: Any) -> dict[str, Any]:
                 }
             )
         elif block_type == "thinking":
-            # Self-hosted SGLang never emits Anthropic thinking blocks, so seeing
-            # one in inbound history means the client mixed sources. Drop with a
-            # warning rather than crash; <think>...</think> tokens, if present,
-            # are already preserved as plain text on the same assistant message.
-            logger.warning("Dropping Anthropic thinking block from assistant history; multi-turn prefix may drift")
-            continue
+            value = block.get("thinking")
+            if isinstance(value, str) and value and block.get("signature") == _reasoning_signature(value):
+                thoughts.append(value)
+            else:
+                logger.warning("Dropping unrecognized Anthropic thinking block from assistant history")
         elif block_type == "redacted_thinking":
             # Anthropic-encrypted reasoning signature with byte-level fidelity;
             # no faithful representation in our chat-template path, and silently
@@ -373,6 +384,8 @@ def _assistant_message_from_content(content: Any) -> dict[str, Any]:
             raise MalformedRequestError(f"Unsupported assistant block type: {block_type}")
 
     message: dict[str, Any] = {"role": "assistant", "content": "\n".join(texts)}
+    if thoughts:
+        message["reasoning_content"] = "\n".join(thoughts)
     if tool_calls:
         message["tool_calls"] = tool_calls
     return message
@@ -427,10 +440,7 @@ def _fold_reminder_into_user(message: dict[str, Any], text: str, *, prepend: boo
     content = message.get("content", "")
     if isinstance(content, list):
         part = {"type": "text", "text": text}
-        if prepend:
-            content.insert(0, part)
-        else:
-            content.append(part)
+        message["content"] = [part, *content] if prepend else [*content, part]
         return
     if not content:
         message["content"] = text
@@ -481,9 +491,11 @@ def _fold_mid_list_system_into_user(messages: Any) -> Any:
             else:
                 pending = f"{pending}\n{reminder}" if pending else reminder
             continue
-        if pending and isinstance(message, dict) and message.get("role") == "user":
-            _fold_reminder_into_user(message, pending, prepend=True)
-            pending = ""
+        if isinstance(message, dict) and message.get("role") == "user":
+            message = message.copy()
+            if pending:
+                _fold_reminder_into_user(message, pending, prepend=True)
+                pending = ""
         out.append(message)
     if pending:
         out.append({"role": "user", "content": pending})
@@ -556,11 +568,29 @@ def _apply_tool_choice(payload: dict[str, Any], tools: list[dict[str, Any]] | No
     raise MalformedRequestError("tool_choice must be a string or object")
 
 
+def _validated_prompt_for_formatter(payload: dict) -> dict:
+    messages = []
+    for message in payload["messages"]:
+        blocks = message.get("content")
+        if message.get("role") == "assistant" and isinstance(blocks, list):
+            blocks = [
+                block for block in blocks
+                if block.get("type") != "thinking" or (
+                    isinstance(block.get("thinking"), str)
+                    and block.get("signature") == _reasoning_signature(block["thinking"])
+                )
+            ]
+            message = {**message, "content": blocks}
+        messages.append(message)
+    return {**payload, "messages": messages}
+
+
 def anthropic_to_internal(
     payload: dict,
     *,
     base_sampling_params: dict,
     allowed_sampling_keys: frozenset[str],
+    prompt_transform: Callable | None = None,
 ) -> InternalGenerationRequest:
     """Lower an Anthropic Messages request into the internal request shape."""
     if not isinstance(payload, dict):
@@ -576,6 +606,10 @@ def anthropic_to_internal(
     # Tool conversion and sampling stay adapter-owned; the session consumes only
     # internal tools plus codec-keyed sampling params.
     tools = _apply_tool_choice(payload, _convert_tools(payload.get("tools")))
+    if prompt_transform is not None:
+        messages, formatted_tools = prompt_transform(_validated_prompt_for_formatter(payload))
+        if tools is not None:
+            tools = formatted_tools
     sampling_params = dict(base_sampling_params)
     for key in ("max_tokens", "temperature", "top_p", "top_k"):
         if key in allowed_sampling_keys and key in payload:

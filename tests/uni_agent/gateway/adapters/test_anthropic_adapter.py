@@ -304,6 +304,29 @@ def test_anthropic_request_control_fields_lower_or_reject():
 
 @pytest.mark.cpu
 @pytest.mark.level0
+def test_prompt_formatter_receives_unmodified_reminder_and_validated_history():
+    messages = [
+        {"role": "user", "content": [{"type": "text", "text": "original"}]},
+        {"role": "system", "content": "reminder"},
+        {"role": "assistant", "content": [{"type": "thinking", "thinking": "unsigned"}]},
+    ]
+    payload = {"messages": messages, "tool_choice": "none", "tools": [{"name": "read"}], "max_tokens": 42}
+    snapshot = json.dumps(payload)
+
+    def format_prompt(request):
+        assert request["messages"][0]["content"] == [{"type": "text", "text": "original"}]
+        assert request["messages"][1] == {"role": "system", "content": "reminder"}
+        assert request["messages"][2]["content"] == []
+        return [{"role": "user", "content": "formatted"}], [{"type": "function"}]
+
+    result = anthropic_to_internal(payload, prompt_transform=format_prompt, **BASE)
+    assert result == {"messages": [{"role": "user", "content": "formatted"}], "tools": None,
+                      "sampling_params": {"max_tokens": 42}}
+    assert json.dumps(payload) == snapshot
+
+
+@pytest.mark.cpu
+@pytest.mark.level0
 def test_mid_list_system_folded_into_user():
     """Mid-conversation system reminders are folded into user content so chat
     templates never see a system role after the first message."""
@@ -477,6 +500,27 @@ def test_thinking_block_dropped_with_warning(caplog):
         )
     assert req["messages"][-1]["content"] == "done"
     assert any("thinking" in r.message for r in caplog.records)
+
+
+@pytest.mark.cpu
+@pytest.mark.asyncio
+async def test_local_thinking_round_trip_and_stream_order():
+    from uni_agent.gateway.adapters.anthropic import anthropic_build_response, anthropic_stream_response
+    from uni_agent.gateway.session.session import GenerationOutcome
+
+    outcome = GenerationOutcome(assistant_msg={"role":"assistant","content":"visible","reasoning_content":"fixture"},
+                                finish_reason="stop",prompt_tokens=8,completion_tokens=4)
+    blocks = anthropic_build_response(outcome, model="qwen")["content"]
+    assert [b["type"] for b in blocks] == ["thinking", "text"]
+    request = anthropic_to_internal({"messages":[{"role":"user","content":"go"},{"role":"assistant","content":blocks}],
+                                     "max_tokens":8}, **BASE)
+    assert request["messages"][-1] == {"role":"assistant","content":"visible","reasoning_content":"fixture"}
+    stream = anthropic_stream_response(outcome, model="qwen")
+    raw = (b"".join([part async for part in stream.body_iterator])).decode()
+    events = [json.loads(line[6:]) for line in raw.splitlines() if line.startswith("data: ")]
+    deltas = [event["delta"] for event in events if event["type"] == "content_block_delta"]
+    assert [d["type"] for d in deltas] == ["thinking_delta", "signature_delta", "text_delta"]
+    assert deltas[1]["signature"] == blocks[0]["signature"]
 
 
 @pytest.mark.cpu

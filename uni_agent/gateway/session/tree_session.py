@@ -167,9 +167,16 @@ class TreeGatewaySession(GatewaySession):
                         agent_context=agent_context,
                     )
                     node = mounted.target_node
-                    prompt_tokens = len(mounted.context_ids)
+                    inference_ids = mounted.context_ids
+                    if request.get("render_full_inference_prompt"):
+                        inference_ids = self._codec.build_initial_tokens(
+                            request["messages"], tools=request["tools"],
+                            image_data=mounted.image_data, video_data=mounted.video_data,
+                        )
+                    prompt_tokens = len(inference_ids)
+                    required_capacity = max(prompt_tokens, len(mounted.context_ids))
                     remaining_capacity = (
-                        self._trajectory_capacity - prompt_tokens if self._trajectory_capacity is not None else None
+                        self._trajectory_capacity - required_capacity if self._trajectory_capacity is not None else None
                     )
                     effective_sampling_params = dict(request["sampling_params"])
                     if remaining_capacity is not None:
@@ -217,7 +224,7 @@ class TreeGatewaySession(GatewaySession):
                         backend_kwargs["agent_context"] = agent_context.copy()
                     output = await backend.generate(
                         request_id=self.handle.session_id,
-                        prompt_ids=mounted.context_ids,
+                        prompt_ids=inference_ids,
                         sampling_params=effective_sampling_params,
                         image_data=mounted.image_data,
                         video_data=mounted.video_data,

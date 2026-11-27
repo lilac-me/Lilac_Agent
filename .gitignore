@@ -132,3 +132,13 @@ outputs
 
 # Commit the reproducible uv environment (other runtime locks remain ignored).
 !uv.lock
+
+# Site credentials and generated runtime state
+.env.*
+*.pem
+*.key
+site.local.json
+training.local.json
+managed-queue/
+managed-episodes/
+.persistence_snapshots/

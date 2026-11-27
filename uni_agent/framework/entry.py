@@ -69,10 +69,14 @@ def build_gateway_manager(*, config, llm_client) -> GatewayManager:
     # Match AgentLoopWorker pattern: self-load tokenizer/processor via HFModelConfig.
     rollout_config: RolloutConfig = omega_conf_to_dataclass(rollout_cfg)
     model_config: HFModelConfig = omega_conf_to_dataclass(model_cfg)
+    prompt_transform = af_cfg.get("anthropic_prompt_transform_fqn")
     gateway_actor_config = GatewayActorConfig(
         tokenizer=model_config.tokenizer,
         processor=model_config.processor,
         tool_parser_name=rollout_config.multi_turn.format,
+        reasoning_parser_name=af_cfg.get("reasoning_parser_name"),
+        anthropic_prompt_transform=load_class_from_fqn(prompt_transform, "Anthropic prompt formatter")
+        if prompt_transform else None,
         rollout_backend=rollout_config.name,
         enable_tool_parser_cache=af_cfg.get("enable_tool_parser_cache", True),
         hf_model_type=getattr(model_config.hf_config, "model_type", None),

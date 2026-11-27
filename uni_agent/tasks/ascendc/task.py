@@ -56,8 +56,12 @@ def _judge_result(status: dict, task_id: str, op_name: str) -> TaskResult:
     if not low <= reward <= high:
         raise RuntimeError(f"Polar task {task_id} returned a score outside its correctness band")
     info = {key: judge.get(key) for key in ("speedup_vs_torch", "cases_passed", "cases_total", "submission_used")}
-    return TaskResult(reward=float(reward), accuracy=float(correct), finished=True,
-                      extra_info={**info, "polar_task_id": task_id, "polar_session_id": session["session_id"]})
+    reason = meta.get("termination_reason")
+    truncated = reason in {"agent_max_turns_exceeded", "agent_context_limit_exceeded",
+                           "agent_output_limit_exceeded", "agent_time_budget_exceeded", "pipeline_budget_exceeded"}
+    return TaskResult(reward=float(reward), accuracy=float(correct), finished=not truncated,
+                      extra_info={**info, "polar_task_id": task_id, "polar_session_id": session["session_id"],
+                                  "truncated": truncated, "stop_reason": reason})
 
 
 async def _run_polar(client: httpx.AsyncClient, payload: dict, poll_seconds: float) -> dict:
@@ -109,6 +113,11 @@ class AscendCOperatorTask(Task):
             "instruction": instruction, "sample": {"op_name": op_name},
             "metadata": {"uni_agent_endpoint": str(gateway).removesuffix("/v1"), "uni_agent_model": model.model_name},
         }
+        if "gelu_seed" in cfg.metadata:
+            seed = cfg.metadata["gelu_seed"]
+            if type(seed) is not int or not 0 <= seed <= 2**31 - 1:
+                raise ValueError("Invalid GELU workload seed")
+            payload["metadata"]["gelu_seed"] = seed
         # Service routing is owned by the deployment. Dataset rows carry only the operator identity.
         async with httpx.AsyncClient(base_url=os.environ["UNI_AGENT_POLAR_URL"], timeout=15, trust_env=False) as client:
             try:

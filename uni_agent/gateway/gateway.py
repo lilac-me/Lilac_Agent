@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from collections.abc import Mapping
 from typing import Any
 
@@ -92,6 +93,7 @@ def _build_codec(config: GatewayActorConfig) -> MessageCodec:
         vision_info_extractor=config.vision_info_extractor,
         vision_info_extractor_kwargs=config.vision_info_extractor_kwargs,
         tool_parser_name=config.tool_parser_name,
+        reasoning_parser_name=config.reasoning_parser_name,
         rollout_backend=config.rollout_backend,
         enable_tool_parser_cache=config.enable_tool_parser_cache,
         hf_model_type=config.hf_model_type,
@@ -144,7 +146,8 @@ class _GatewayActor:
         self._sessions: dict[str, GatewaySession] = {}
         self._session_policies: dict[str, str] = {}
 
-        self._server_address = ray.util.get_node_ip_address().strip("[]")
+        # A sandbox on a separate network may need another interface on this worker.
+        self._server_address = (os.getenv("UNI_AGENT_GATEWAY_BIND_ADDRESS") or ray.util.get_node_ip_address()).strip("[]")
         self._server_port: int | None = None
         self._server_task: asyncio.Task[Any] | None = None
         self._server_base_url: str | None = None
@@ -334,7 +337,10 @@ class _GatewayActor:
                 payload,
                 base_sampling_params=dict(session.sampling_params),
                 allowed_sampling_keys=allowed_sampling_keys,
+                prompt_transform=self._policy_configs[policy_name].anthropic_prompt_transform,
             )
+            if self._policy_configs[policy_name].anthropic_prompt_transform is not None:
+                internal["render_full_inference_prompt"] = True
             _validate_sampling_params(internal["sampling_params"])
             discarded_keys = session.sampling_params.keys() & payload.keys() - allowed_sampling_keys - {
                 key for policy, key in self._warned_discarded_request_sampling_param_keys if policy == policy_name

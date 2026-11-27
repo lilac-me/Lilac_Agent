@@ -673,6 +673,14 @@ class GatewaySession:
                     image_data.extend(appended_images)
 
         context_ids = buffer.prompt_ids + buffer.response_ids
+        training_length = len(context_ids)
+        if selection is not None and request.get("render_full_inference_prompt"):
+            # The HTTP chat backend renders history anew. Sampled BPE tokens
+            # stay in the training buffer with their original logprobs.
+            context_ids = self._codec.build_initial_tokens(messages, tools=tools, image_data=image_data, video_data=video_data)
+        required_capacity = max(training_length, len(context_ids))
+        if self._trajectory_capacity is not None and required_capacity >= self._trajectory_capacity:
+            capacity_exhausted = True
         if capacity_exhausted:
             return EncodedData(
                 buffer=buffer,
@@ -692,7 +700,7 @@ class GatewaySession:
             )
 
         remaining_trajectory_capacity = (
-            self._trajectory_capacity - len(context_ids) if self._trajectory_capacity is not None else None
+            self._trajectory_capacity - required_capacity if self._trajectory_capacity is not None else None
         )
         if remaining_trajectory_capacity is not None:
             sampling_params["max_tokens"] = min(

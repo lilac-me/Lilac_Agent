@@ -40,7 +40,7 @@ def test_terminal_scores(correct, reward):
     assert outcome.finished and outcome.accuracy == float(correct)
     report = score(extra_info={"runner_reward_info": {"reward": outcome.reward, "metrics": {"acc": outcome.accuracy},
                                                        "reward_context": outcome.extra_info}})
-    assert report == {"acc": float(correct), "score": reward, "speedup_vs_torch": 1.0}
+    assert report == {"acc": float(correct), "score": reward, "speedup_vs_torch": 1.0, "truncated": 0.0}
 
 
 @pytest.mark.parametrize("failure", ["wrong_id", "judge_error", "triton", "invalid_reward", "no_correctness", "route"])
@@ -62,6 +62,20 @@ def test_invalid_judgment(failure):
         del meta["external_trajectory_owner"]
     with pytest.raises(RuntimeError):
         _judge_result(status, "id", "1_Add")
+
+
+@pytest.mark.parametrize("reason", ["agent_max_turns_exceeded", "agent_time_budget_exceeded",
+                                    "agent_context_limit_exceeded", "agent_output_limit_exceeded",
+                                    "pipeline_budget_exceeded"])
+def test_preserve_budget_cutoff_and_independent_score(reason):
+    status = result("id", correct=False, reward=0.03)
+    status["results"][0]["trajectory"]["metadata"]["termination_reason"] = reason
+    outcome = _judge_result(status, "id", "1_Add")
+    assert not outcome.finished and outcome.extra_info["truncated"]
+    assert outcome.extra_info["stop_reason"] == reason and outcome.reward == 0.03
+    stats = score(extra_info={"runner_reward_info": {"reward": outcome.reward, "metrics": {},
+                                                      "reward_context": outcome.extra_info}})
+    assert stats["truncated"] == 1.0 and stats["score"] == 0.03
 
 
 def test_reject_unsafe_operator():

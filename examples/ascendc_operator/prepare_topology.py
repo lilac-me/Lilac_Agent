@@ -1,13 +1,16 @@
 """Prepare a dedicated Uni-Agent topology from Polar's already rendered AscendC topology."""
 
 import argparse
+import shlex
 from copy import deepcopy
 from pathlib import Path
 
 import yaml
 
+from uni_agent.skills import SkillBundle
 
-def bind_topology(original: dict, assets: Path, source_profile: str) -> dict:
+
+def bind_topology(original: dict, assets: Path, source_profile: str, skill_bundle: Path | None = None) -> dict:
     topology = deepcopy(original)
     rollout = topology["rollout"]
     profile = rollout["operator_profiles"][source_profile]
@@ -28,6 +31,17 @@ def bind_topology(original: dict, assets: Path, source_profile: str) -> dict:
                 and env.get("POLAR_NPU_LOCK_DIR") == lease["lock_dir"]):
             raise ValueError("Expected a configured Polar NPU lease in both runtimes")
     runtime = profile["runtime"]
+    if skill_bundle:
+        bundle = SkillBundle(skill_bundle)
+        for name in bundle.skills:
+            target = str(Path(runtime["workdir"]) / ".claude/skills" / name)
+            dest = shlex.quote(target)
+            # Stage after Polar's canonical project setup. Replace a same-named
+            # skill as one directory so stale references from its old version cannot leak in.
+            runtime["prepare"].extend([
+                {"type": "exec", "command": f'if test -e {dest}; then mv -- {dest} "$(mktemp -d)/previous"; fi'},
+                {"type": "upload_dir", "source": str(bundle.root / name), "target": target},
+            ])
     if runtime["kwargs"]["ascend"]["lock_dir"] != evaluator["runtime"]["kwargs"]["ascend"]["lock_dir"]:
         raise ValueError("Agent and fresh judge require the same host lease directory")
     assets = assets.resolve(strict=True)
@@ -71,9 +85,10 @@ def main():
     parser.add_argument("--topology", type=Path, required=True, help="Rendered Polar topology on the sandbox host")
     parser.add_argument("--assets-dir", type=Path, required=True)
     parser.add_argument("--source-profile", default="operator_npu")
+    parser.add_argument("--skill-bundle", type=Path, help="Prepared project skills on the Polar gateway host")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    topology = bind_topology(yaml.safe_load(args.topology.read_text()), args.assets_dir, args.source_profile)
+    topology = bind_topology(yaml.safe_load(args.topology.read_text()), args.assets_dir, args.source_profile, args.skill_bundle)
     with args.output.open("x") as f:
         yaml.safe_dump(topology, f, sort_keys=False)
 

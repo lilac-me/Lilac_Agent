@@ -43,6 +43,7 @@ class InternalGenerationRequest(_InternalGenerationRequestRequired, total=False)
     """
 
     agent_context: AgentContext
+    render_full_inference_prompt: bool
 
 
 @dataclass

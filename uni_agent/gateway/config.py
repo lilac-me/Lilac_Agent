@@ -20,6 +20,9 @@ class GatewayActorConfig:
         tokenizer: Tokenizer used by the message codec.
         processor: Optional multimodal processor used for vision requests.
         tool_parser_name: Optional tool parser name for decoding tool calls.
+        reasoning_parser_name: Optional vLLM parser for separating reasoning before tool decoding.
+        anthropic_prompt_transform: Optional harness formatter. Render its complete messages and
+            tools for inference on every turn while preserving sampled IDs in the training buffer.
         rollout_backend: Inference backend name used to select the matching
             SGLang or vLLM parser. Other backends use verl's parser registry.
         enable_tool_parser_cache: Whether to reuse parser instances within an
@@ -65,6 +68,8 @@ class GatewayActorConfig:
     enable_last_assistant_rollback: bool = True
     coalesce_reserved_exact_requests: bool = True
     use_tree_trajectory_manager: bool = False
+    reasoning_parser_name: str | None = None
+    anthropic_prompt_transform: Callable | None = None
 
     def __post_init__(self) -> None:
         if type(self.use_tree_trajectory_manager) is not bool:

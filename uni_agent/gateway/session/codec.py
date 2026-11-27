@@ -157,6 +157,7 @@ class MessageCodec:
         vision_info_extractor=None,
         vision_info_extractor_kwargs: dict[str, Any] | None = None,
         tool_parser_name: str | None = None,
+        reasoning_parser_name: str | None = None,
         rollout_backend: str | None = None,
         enable_tool_parser_cache: bool = True,
         hf_model_type: str | None = None,
@@ -204,6 +205,14 @@ class MessageCodec:
                 **self._apply_chat_template_kwargs,
             )
         self._tool_parser_name = tool_parser_name
+        self._reasoning_parser = None
+        if reasoning_parser_name:
+            if rollout_backend != "vllm":
+                raise ValueError("reasoning_parser_name requires a vLLM rollout backend")
+            from vllm.reasoning import ReasoningParserManager
+
+            parser = ReasoningParserManager.get_reasoning_parser(reasoning_parser_name)
+            self._reasoning_parser = parser(tokenizer, chat_template_kwargs=self._apply_chat_template_kwargs)
         self._rollout_backend = rollout_backend
         self._enable_tool_parser_cache = enable_tool_parser_cache
         # Backend parser construction performs expensive setup, so reuse parsers
@@ -518,33 +527,39 @@ class MessageCodec:
         stop_reason: str | None = None,
     ) -> tuple[dict[str, Any], str]:
         """Decode model output tokens into an assistant message and finish reason."""
-        if self._tool_parser_name and tools:
-            content, function_calls = await self._extract_tool_calls(
-                response_ids,
-                tools,
-                self._tool_parser_name,
-            )
-            if function_calls:
-                tool_calls = [
-                    {
-                        "id": f"call_{uuid4().hex[:8]}",
-                        "type": "function",
-                        "function": {
-                            "name": fc.name,
-                            "arguments": normalize_tool_arguments(fc.arguments),
-                        },
-                    }
-                    for fc in function_calls
-                ]
-                message = {
-                    "role": "assistant",
-                    "content": content or "",
-                    "tool_calls": tool_calls,
-                }
-                return message, "tool_calls"
-        response_text = self._tokenizer.decode(response_ids, skip_special_tokens=True)
         finish_reason = _FINISH_REASON_MAP.get(stop_reason, stop_reason) if stop_reason else "stop"
-        return {"role": "assistant", "content": response_text}, finish_reason
+        reasoning = None
+        calls = []
+        if self._reasoning_parser is not None:
+            # Preserve the backend token arrays for training. Only the wire
+            # representation drops EOS and separates thinking from tool syntax.
+            eos = getattr(self._tokenizer, "eos_token_id", None)
+            visible_ids = response_ids[:-1] if response_ids and response_ids[-1] == eos else response_ids
+            raw = self._tokenizer.decode(visible_ids, skip_special_tokens=False)
+            request = SimpleNamespace(tools=tools, chat_template_kwargs=self._apply_chat_template_kwargs)
+            reasoning, content = self._reasoning_parser.extract_reasoning(raw, request)
+            if content and self._tool_parser_name and tools:
+                name = _VLLM_TOOL_PARSER_ALIASES.get(self._tool_parser_name, self._tool_parser_name)
+                content, calls = self._process_tool_calls_vllm(content, tools, name)
+                if calls and content and content.isspace():
+                    content = ""
+        else:
+            if self._tool_parser_name and tools:
+                content, calls = await self._extract_tool_calls(response_ids, tools, self._tool_parser_name)
+            if not calls:
+                content = self._tokenizer.decode(response_ids, skip_special_tokens=True)
+        message = {"role": "assistant", "content": content or ""}
+        if reasoning:
+            message["reasoning_content"] = reasoning
+        if calls:
+            message["tool_calls"] = [
+                {"id": f"call_{uuid4().hex[:8]}", "type": "function",
+                 "function": {"name": fc.name, "arguments": normalize_tool_arguments(fc.arguments)}}
+                for fc in calls
+            ]
+            if self._reasoning_parser is None or finish_reason != "length":
+                finish_reason = "tool_calls"
+        return message, finish_reason
 
     def canonicalize_message_for_prefix_comparison(self, message: dict[str, Any]) -> dict[str, Any]:
         """Canonicalize one message before session prefix comparison."""

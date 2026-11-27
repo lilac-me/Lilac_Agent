@@ -42,8 +42,8 @@ dev = ["pytest", "pytest-asyncio", "pytest-cov", "pre-commit"]
 
 [project.urls]
 Documentation = "https://uni-agent.readthedocs.io/"
-Repository = "https://github.com/verl-project/uni-agent"
-Issues = "https://github.com/verl-project/uni-agent/issues"
+Repository = "https://github.com/lilac-me/Lilac_Agent"
+Issues = "https://github.com/lilac-me/Lilac_Agent/issues"
 
 # -------------------------------
 # tool.ruff - Linting configuration

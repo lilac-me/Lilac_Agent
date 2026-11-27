@@ -1,0 +1,27 @@
+{
+  "before_supervisor": {
+    "pid": 48361,
+    "child_pid": 48363,
+    "restarts": 0,
+    "started": 1795751763.615681,
+    "run": "/mlx_devbox/users/guoxinjie/playground/uni-agent-env/runs/kernelgen-general-1127"
+  },
+  "before_jobs": {
+    "44f2cc76afc64699b47f7530e35622b4": "cj-20261127115801-qj64v",
+    "1c6e23fa2ae2417fb3d932f22cf10d10": "cj-20261127115801-72mt8"
+  },
+  "restart_time": 1795753560.1980872,
+  "after_supervisor": {
+    "pid": 48361,
+    "child_pid": 83633,
+    "restarts": 1,
+    "started": 1795753562.2012846,
+    "run": "/mlx_devbox/users/guoxinjie/playground/uni-agent-env/runs/kernelgen-general-1127"
+  },
+  "after_jobs": {
+    "44f2cc76afc64699b47f7530e35622b4": "cj-20261127115801-qj64v",
+    "1c6e23fa2ae2417fb3d932f22cf10d10": "cj-20261127115801-72mt8"
+  },
+  "same_jobs": true,
+  "heartbeat_age_seconds": 0.833681583404541
+}

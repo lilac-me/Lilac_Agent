@@ -1,0 +1,39 @@
+{
+  "dataset_manifest_sha256": "628d74757a0a4cbafeb8ca259fa089554905c8519bf3e90a0d0687d2ebf09d09",
+  "reward_signal_verified": true,
+  "mode": "native_execution_plumbing",
+  "results": [
+    {
+      "request_id": "1c6e23fa2ae2417fb3d932f22cf10d10",
+      "task_id": "level2/Gelu",
+      "task_sha256": "7fd3fc82c42aca1c0238bd647e8212a5640986b909ec3ce55437acad1d8aa3ca",
+      "op_name": "Gelu",
+      "cases_total": 7,
+      "seed": 22000,
+      "phase": "final",
+      "candidate_sha256": "0663a735e82e64626ed9d89c71420cb5f94485be8fb3ef27af1f3491daef6320",
+      "source_kind": "previous_policy",
+      "job_id": "cj-20261127115801-72mt8",
+      "reward": 0.9337868656180263,
+      "cases_passed": 7
+    },
+    {
+      "request_id": "8da715eb100049059cefef2fd8510ca4",
+      "task_id": "level1/AddCustom",
+      "task_sha256": "07770c8a02d80409dcc4be33dba945496525a18ccee962ab37656cc5a6ce8415",
+      "op_name": "AddCustom",
+      "cases_total": 5,
+      "seed": 22000,
+      "phase": "final",
+      "candidate_sha256": "e32e0eb809ed678c026cd1f2afdfe22e39fc9437b043f379ff49895624206b36",
+      "source_kind": "plumbing_fixture",
+      "job_id": "cj-20261127123354-v5fv5",
+      "reward": 0.9089724837722298,
+      "cases_passed": 5
+    }
+  ],
+  "qualified_task_sha256": [
+    "07770c8a02d80409dcc4be33dba945496525a18ccee962ab37656cc5a6ce8415",
+    "7fd3fc82c42aca1c0238bd647e8212a5640986b909ec3ce55437acad1d8aa3ca"
+  ]
+}
