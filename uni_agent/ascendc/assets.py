@@ -73,12 +73,16 @@ def case_sidecars(task):
     Custom generators stay custom; they are not silently replaced with random
     tensors. Actual inputs always come from the original gen_inputs function.
     """
+    scalar_names = {name for case in task["workloads"]
+                    for name, spec in (case.get("inputs") or {}).items()
+                    if spec is not None and spec["type"] == "scalar"}
     for case in task["workloads"]:
         descriptors = []
         for name, default in task["definition"]["inputs"].items():
             spec = (case.get("inputs") or {}).get(name)
             if spec is None:
-                value = {"type": "tensor", "required": False}
+                value = ({"type": "attr", "value": None} if name in scalar_names else
+                         {"type": "tensor", "required": False})
             elif spec["type"] == "scalar":
                 value = {"type": "attr", "value": spec["value"]}
             elif spec["type"] == "tensor_list":

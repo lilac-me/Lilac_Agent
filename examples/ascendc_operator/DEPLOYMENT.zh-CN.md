@@ -66,6 +66,8 @@ python -m examples.ascendc_operator.prepare_dataset \
 
 不传 `--operators` 会准备所有任务。正式大规模训练前，应先对所选任务做输入/参考实现和沙箱容量验收；317 个任务静态可加载，不等于 317 个算子全部通过真卡执行验收。外部 safetensors 输入需要额外的站点资产适配，当前会明确拒绝，避免用随机输入替代。
 
+固定的 Polar 提交需要 `patches/polar-optional-scalars.patch` 才能生成包含可选标量的工程（例如 Rfft1D 的 `n=None`）。在数据准备前运行 `git -C "$POLAR_ROOT" apply --check "$UNI_ROOT/patches/polar-optional-scalars.patch"`，检查成功后以同样路径运行 `git apply`；若已应用则用 `git apply --reverse --check` 确认，不重复应用。补丁使 None 与真实标量用例合并为可选标量 schema，不把它误判为 Tensor。
+
 仅做单算子实验时显式传 `--split-by seed`；这只是不同输入 seed 的验证，不是未见算子泛化评估。
 
 准备阶段会：

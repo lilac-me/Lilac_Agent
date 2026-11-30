@@ -56,6 +56,23 @@ def test_rl_metadata_seed_case_count_and_no_target_leak(tmp_path):
         verify_task(task)
 
 
+@pytest.mark.parametrize("missing_first", [True, False])
+def test_optional_scalar_is_not_rendered_as_tensor(tmp_path, missing_first):
+    from uni_agent.ascendc.dataset import canonical, digest
+    task = make_task(tmp_path, count=2)
+    task["workloads"][0 if missing_first else 1]["inputs"].pop("scale")
+    task["task_sha256"] = digest(canonical({k: v for k, v in task.items() if k != "task_sha256"}))
+    cases = list(case_sidecars(task))
+    assert cases[0 if missing_first else 1]["inputs"][1] == {"name": "scale", "type": "attr", "value": None}
+    polar = os.environ.get("ASCENDC_POLAR_ROOT")
+    if polar:
+        import runpy
+        parser = runpy.run_path(str(Path(polar) / "operator_runtime_t2a/runtime/prepare_operator_workdir.py"))
+        sidecar = tmp_path / "cases.json"
+        sidecar.write_text("\n".join(map(json.dumps, cases)))
+        assert parser["_json_param_kinds"](sidecar)["scale"] == "float?"
+
+
 def test_lfs_json_arrays_jsonl_and_sft_do_not_become_rl(tmp_path):
     data = {"instruction": "implement", "input": "reference", "output": "OLD ANSWER"}
     path = tmp_path / "data.json"

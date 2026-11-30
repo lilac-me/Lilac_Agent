@@ -1,0 +1,31 @@
+diff --git a/operator_runtime_t2a/runtime/prepare_operator_workdir.py b/operator_runtime_t2a/runtime/prepare_operator_workdir.py
+index 9be5d4b..af3a39c 100644
+--- a/operator_runtime_t2a/runtime/prepare_operator_workdir.py
++++ b/operator_runtime_t2a/runtime/prepare_operator_workdir.py
+@@ -224,6 +224,7 @@ def _json_param_kinds(json_path: Path | None) -> dict:
+     兼容 int 传入);required:false 的 tensor 按 Tensor? 处理。
+     """
+     kinds: dict = {}
++    nullable_attrs: set[str] = set()
+     if not json_path or not Path(json_path).is_file():
+         return kinds
+     try:
+@@ -242,6 +243,8 @@ def _json_param_kinds(json_path: Path | None) -> dict:
+                         elif typ == "scalar":
+                             kind = "float"
+                         elif typ == "attr":
++                            if ent.get("value") is None:
++                                nullable_attrs.add(name)
+                             kind = _value_kind(ent.get("value"))
+                             if kind == "unknown":
+                                 continue  # None 不应抢先把后续字符串/列表定成 int。
+@@ -262,6 +265,9 @@ def _json_param_kinds(json_path: Path | None) -> dict:
+                         kinds[name] = kind
+     except (OSError, json.JSONDecodeError):
+         return kinds
++    for name in nullable_attrs:
++        if name in kinds:
++            kinds[name] = _opt_wrap(kinds[name])
+     return kinds
+ 
+ 
