@@ -194,7 +194,7 @@ index 5a80004..c91f280 100644
          global_token_num = tu.get(data, key="global_token_num")
          compute_loss = tu.get(data, key="compute_loss", default=True)
 diff --git a/verl/workers/rollout/vllm_rollout/vllm_async_server.py b/verl/workers/rollout/vllm_rollout/vllm_async_server.py
-index 0861955..7d14cac 100644
+index 0861955..877539e 100644
 --- a/verl/workers/rollout/vllm_rollout/vllm_async_server.py
 +++ b/verl/workers/rollout/vllm_rollout/vllm_async_server.py
 @@ -17,6 +17,7 @@ import inspect
@@ -205,7 +205,7 @@ index 0861955..7d14cac 100644
  import time
  import uuid
  import zlib
-@@ -482,6 +483,18 @@ class vLLMHttpServer:
+@@ -482,6 +483,23 @@ class vLLMHttpServer:
              await self.run_headless(server_args)
  
      async def run_server(self, args: argparse.Namespace):
@@ -213,12 +213,17 @@ index 0861955..7d14cac 100644
 +        # (also used by VIME). Keep colocated replicas out of the ephemeral
 +        # range: a released random port can otherwise be claimed during spawn.
 +        if os.environ.get("UNI_AGENT_VLLM_DIST_PORT_BASE"):
++            from vllm.utils.network_utils import get_loopback_ip
++
 +            port = int(os.environ["UNI_AGENT_VLLM_DIST_PORT_BASE"]) + self.replica_rank
 +            if not 1024 <= port <= 65535:
 +                raise ValueError("Invalid per-replica vLLM rendezvous port")
-+            with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
-+                probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
-+                probe.bind(("::", port))
++            # Match the executor's actual bind address. Host-network workers
++            # can reject wildcard binds while their loopback ports are free.
++            loopback = get_loopback_ip()
++            family = socket.AF_INET6 if ":" in loopback else socket.AF_INET
++            with socket.socket(family, socket.SOCK_STREAM) as probe:
++                probe.bind((loopback, port))
 +            os.environ["VLLM_DIST_INIT_PORT"] = str(port)
 +            logger.info("vLLM replica %s uses dedicated rendezvous port %s", self.replica_rank, port)
          engine_args = AsyncEngineArgs.from_cli_args(args)
