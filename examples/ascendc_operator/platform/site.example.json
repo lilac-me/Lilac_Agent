@@ -1,6 +1,6 @@
 {
-  "bl_id": 3,
-  "bu_id": 47,
+  "bl_id": null,
+  "bu_id": null,
   "idc": "yg",
   "max_cards": 4,
   "job_template": "/shared/ascendc/site/approved-judge-template.json",

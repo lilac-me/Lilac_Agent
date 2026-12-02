@@ -1,0 +1,149 @@
+{
+  "job": "lilac-kernelgen-all-4613758-8steps-1130-r1",
+  "status": "SUCCEEDED",
+  "steps": [
+    {
+      "step": 1,
+      "reward": 0.2657804489135742,
+      "attempted": 12,
+      "finalized": 12,
+      "infrastructure_failures": 0,
+      "all_cases_passed": 3,
+      "pass_rate_finalized": 0.25,
+      "pass_rate_attempted": 0.25,
+      "token_limit": 10,
+      "operators": [
+        "ForeachAddcmulScalarList",
+        "IouV2",
+        "StridesliceNegConcatV2"
+      ]
+    },
+    {
+      "step": 2,
+      "reward": 0.20619948208332062,
+      "attempted": 12,
+      "finalized": 10,
+      "infrastructure_failures": 2,
+      "all_cases_passed": 2,
+      "pass_rate_finalized": 0.2,
+      "pass_rate_attempted": 0.16666666666666666,
+      "token_limit": 8,
+      "operators": [
+        "AlltoAllAllGatherBatchMatMul",
+        "FlashAttentionScore",
+        "GatherElementsV2"
+      ]
+    },
+    {
+      "step": 3,
+      "reward": 0.4286237955093384,
+      "attempted": 12,
+      "finalized": 12,
+      "infrastructure_failures": 0,
+      "all_cases_passed": 5,
+      "pass_rate_finalized": 0.4166666666666667,
+      "pass_rate_attempted": 0.4166666666666667,
+      "token_limit": 6,
+      "operators": [
+        "DeepNorm",
+        "FatreluMul",
+        "Isamin"
+      ]
+    },
+    {
+      "step": 4,
+      "reward": 0.44993242621421814,
+      "attempted": 12,
+      "finalized": 9,
+      "infrastructure_failures": 3,
+      "all_cases_passed": 4,
+      "pass_rate_finalized": 0.4444444444444444,
+      "pass_rate_attempted": 0.3333333333333333,
+      "token_limit": 5,
+      "operators": [
+        "MoeInitRoutingV2",
+        "RmsNormQuant",
+        "SwiGlu"
+      ]
+    },
+    {
+      "step": 5,
+      "reward": 0.30735310912132263,
+      "attempted": 12,
+      "finalized": 10,
+      "infrastructure_failures": 2,
+      "all_cases_passed": 3,
+      "pass_rate_finalized": 0.3,
+      "pass_rate_attempted": 0.25,
+      "token_limit": 7,
+      "operators": [
+        "GroupedBiasAddGrad",
+        "NsaCompressAttentionInfer",
+        "SwiGlu"
+      ]
+    },
+    {
+      "step": 6,
+      "reward": 0.4674820899963379,
+      "attempted": 12,
+      "finalized": 11,
+      "infrastructure_failures": 1,
+      "all_cases_passed": 5,
+      "pass_rate_finalized": 0.45454545454545453,
+      "pass_rate_attempted": 0.4166666666666667,
+      "token_limit": 6,
+      "operators": [
+        "AddRmsNormCast",
+        "RmsNorm",
+        "ScaledMaskedSoftmaxGradV2"
+      ]
+    },
+    {
+      "step": 7,
+      "reward": 0.5141514539718628,
+      "attempted": 12,
+      "finalized": 12,
+      "infrastructure_failures": 0,
+      "all_cases_passed": 6,
+      "pass_rate_finalized": 0.5,
+      "pass_rate_attempted": 0.5,
+      "token_limit": 6,
+      "operators": [
+        "AddSigmoidMulReduceSumD",
+        "MatmulReduceScatter",
+        "Sscal"
+      ]
+    },
+    {
+      "step": 8,
+      "reward": 0.5623878836631775,
+      "attempted": 12,
+      "finalized": 12,
+      "infrastructure_failures": 0,
+      "all_cases_passed": 7,
+      "pass_rate_finalized": 0.5833333333333334,
+      "pass_rate_attempted": 0.5833333333333334,
+      "token_limit": 5,
+      "operators": [
+        "GeluQuant",
+        "SwiGluGrad",
+        "UnalignAdd"
+      ]
+    }
+  ],
+  "source": "TensorBoard critic/rewards/mean; managed-episodes final.json joined by session_id to logs/agents/step_N",
+  "context_tokens": 262144,
+  "note": "Passing means all test cases of that episode passed the independent final judge. Infrastructure failures are separately counted; no synthetic samples count as successes.",
+  "validation_scope": {
+    "context_tokens": 262144,
+    "training_npus": 12,
+    "tensor_parallel": 4,
+    "context_parallel": 4,
+    "dataset_operators": 317,
+    "train_operators": 285,
+    "validation_operators": 32,
+    "sampled_operators": 23,
+    "require_all_tasks_qualified": false,
+    "fixed_validation_performed": false
+  }
+}

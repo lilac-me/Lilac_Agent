@@ -121,7 +121,10 @@ include = ["uni_agent*", "examples", "examples.ascendc_operator*"]
 
 [tool.setuptools.package-data]
 uni_agent = ["version/*"]
-"examples.ascendc_operator" = ["*.yaml", "*.json", "*.sh", "platform/*.json", "platform/*.sh", "platform/ssh-bin/*"]
+"examples.ascendc_operator" = [
+    "*.yaml", "*.json", "*.sh", "platform/*.json", "platform/*.sh", "platform/ssh-bin/*",
+    "fixtures/*/kernel/op_host/*.cpp", "fixtures/*/kernel/op_kernel/*.cpp",
+]
 
 [tool.pytest.ini_options]
 markers = [

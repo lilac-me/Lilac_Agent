@@ -26,6 +26,8 @@ flowchart TD
 
 Uni-Agent 拥有策略采样轨迹、工具调用链和训练数据。Polar 的 T2A 脚本及 reward 实现拥有编译、精度和性能判题规则；站点控制器负责把这些规则放进独立资源作业。当前部署路径直接复用 Polar 的原生运行时，无需为了判题再套一层 Docker-in-Docker，也不要求训练容器拥有 Docker daemon。
 
+实际部署由 12 张训练 NPU、一个持久 CPU 控制机和最多 4 个独立单卡判题作业组成。控制器通过平台申请独立资源；训练 worker 上未分配给 Ray 的卡不会自动成为 Polar 资源。各组件的依赖与启动顺序见[交接说明](../../docs/HANDOFF.zh-CN.md)。
+
 ## 数据契约
 
 `uni_agent/ascendc/dataset.py` 提供纯解析 catalog。`load_task` 不执行 Python reference；任务 SHA256 绑定定义、全部 workloads、测试数量和来源。`assets.py` 生成保留原调用语义的 `Model` 及 `get_input_groups`。实际 tensor/scalar/list/custom 输入在判题作业内通过原始 generator 产生，不在训练 driver 上导入执行数据集代码。
@@ -75,3 +77,7 @@ SFT reader 独立处理 Alpaca 和 OpenAI messages，保留工具调用结构并
 ## 指标解释
 
 训练 reward adapter 每步向 verl 发送梯度更新对应的统计。独立 live 汇总用于观察长 rollout 中的队列、判题失败和已完成 episode；它的横轴是 episode 数。单个 case 通过比例与整算子全通过比例分开统计；基础设施失败独立展示，不补零、不藏进正确率分母。
+
+`all_cases_passed_rate` 的分母是所有完成终判的轨迹，包含编译失败；`case_pass_rate` 只统计存在设备测量的轨迹。旧兼容字段 `all_cases_passed` 使用设备测量分母。无终判记录统一称 `unfinalized_episodes`，不能据此判断 agent 正在运行。`token_limit_rate` 单列上下文耗尽，`truncation_rate` 同时包含生成、优化及轮数预算耗尽。
+
+`python -m uni_agent.ascendc.report` 按 session ID 联结最终判题、训练步和 TensorBoard reward，分别输出启动数、完成数和通过率；忽略训练器的 padding，拒绝重复步归属及终判身份错配，不读取模型张量或逐 token 数组。

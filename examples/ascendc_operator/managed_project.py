@@ -241,10 +241,10 @@ async def _run_episode(*, session, raw_prompt, tools_kwargs, model_name, qualifi
         raise ValueError("Episode budgets must be positive")
     profile = os.environ.get("UNI_AGENT_T2A_INFERENCE_PROFILE", "legacy")
     if profile not in {"legacy", "vime"}:
-        raise ValueError("Unknown GELU inference profile")
+        raise ValueError("Unknown AscendC inference profile")
     context_loading = os.getenv("UNI_AGENT_T2A_CONTEXT_LOADING", "inline")
     if context_loading not in {"inline", "tools"}:
-        raise ValueError("Unknown GELU context loading mode")
+        raise ValueError("Unknown AscendC context loading mode")
     output_budget = int(os.getenv("UNI_AGENT_MAX_OUTPUT_TOKENS", "65536" if profile == "vime" else "8192"))
     if not 1 <= output_budget <= 65536:
         raise ValueError("Invalid per-request output budget")

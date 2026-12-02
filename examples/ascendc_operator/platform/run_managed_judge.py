@@ -1,4 +1,4 @@
-"""Submit or resume a single authenticated, disposable Polar job for one GELU candidate."""
+"""Submit or resume an authenticated, disposable Polar job for one AscendC candidate."""
 import argparse
 import hashlib
 import json

@@ -4,7 +4,7 @@ set -euo pipefail
 : "${TRAIN_FILE:?Set TRAIN_FILE to the converted AscendC training split}"
 : "${TEST_FILE:?Set TEST_FILE to the converted AscendC evaluation split}"
 : "${MODEL_PATH:?Set MODEL_PATH to the training model}"
-: "${RUNTIME_ENV:?Set RUNTIME_ENV to the Ray runtime YAML containing UNI_AGENT_POLAR_URL}"
+: "${RUNTIME_ENV:?Set RUNTIME_ENV to the rendered Ray runtime YAML}"
 : "${NNODES:?Set NNODES to the number of training nodes}"
 : "${NGPUS_PER_NODE:?Set NGPUS_PER_NODE to the number of training NPUs per node}"
 cd "$(dirname "$0")/../.."

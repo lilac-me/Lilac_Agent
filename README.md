@@ -15,13 +15,14 @@ flowchart LR
   T --> V
 ```
 
-本分支 `core/ascendc` 只维护算子 Agent 训练主链路。完整首版保留在 `main` / `lilac-v0.1.0`。上游 verl 改为固定提交 + 284 行补丁，不再把完整副本纳入本仓库。
+本分支 `core/ascendc` 只维护算子 Agent 训练主链路。交接版本为 **0.2.0**；完整首版保留在 `main` / `lilac-v0.1.0`。上游 verl 使用固定提交和经校验的补丁，在部署时恢复。
 
 ## 从这里开始
 
+- [团队交接说明](docs/HANDOFF.zh-CN.md)：组件职责、部署顺序、当前结果与下一步。
 - [部署与训练指南](examples/ascendc_operator/DEPLOYMENT.zh-CN.md)：环境、数据、skills、判题服务、训练、恢复和 TensorBoard。
 - [架构说明](examples/ascendc_operator/ARCHITECTURE.zh-CN.md)：任务/源码身份、Agent 工作流、沙箱边界与恢复协议。
-- [验证记录](examples/ascendc_operator/VALIDATION.zh-CN.md)：真实验收结果及尚未验证的范围。
+- [验证记录](examples/ascendc_operator/VALIDATION.zh-CN.md)与[多算子 8 步结果](docs/ascendc/KERNELGEN-8STEPS.zh-CN.md)：真实验收、训练数据及尚未验证的范围。
 - [训练配置模板](examples/ascendc_operator/train.example.json)与[站点配置模板](examples/ascendc_operator/platform/site.example.json)。
 - [上游来源与本版打包方式](UPSTREAM.md)。
 
@@ -57,16 +58,29 @@ python -m examples.ascendc_operator.launch train "$RUN_DIR/training.json"
 
 新镜像需要同时检查 [vLLM 固定通信端口补丁](patches/vllm-port.patch)。完整配置要求及 train/resume 命令见部署指南。
 
-## 首版验收
+## 已完成的多算子试训
 
 | 项目 | 结果 |
 |---|---|
-| CPU 合约与回归 | 60 项通过 |
-| 原生 GELU | 7/7；reward 0.9337868656；使用此前策略源码复测 |
-| 原生 AddCustom | 5/5；reward 0.9089724838；明确标记的执行通路夹具 |
-| 控制器恢复 | 子进程重启后接回原平台作业，没有重复申请 |
-| 既有训练基线 | 完整工程 GELU 已完成 8 个 optimizer step；step 7/8 已持久化 |
+| 执行配置 | Qwen 27B，12 NPU，TP4 / CP4，256K，原生 cannbot skills |
+| 训练更新 | 2026-12-02 完成 8/8 步；最后一步训练 reward 0.562388 |
+| 实际覆盖 | 23 种算子，96 条尝试，88 条完成终判 |
+| 全用例通过 | 35/88 已完成轨迹；最后一步 7/12 |
+| 截断与失败 | 53 条触及 token 上限；8 条基础设施失败单列 |
+| 持久化 | 8 个完整 checkpoint 均已上传并核验 |
 
-317 个算子目前不是全部真卡验收；首版未执行新的多算子 8 步训练。新任务须完成输入/reference/ABI 与原生判题验收。验收夹具用于验证执行通路，不代表新策略学习成绩，也不放入策略初始 workspace。
+317 个算子可静态加载，尚未全部真卡验收。各步采样算子不同，reward 曲线不能直接证明策略能力提升；本轮没有固定验证集结果，也未验证超过 256K 的训练。新任务须完成输入/reference/ABI 与原生判题验收。验收夹具不放入策略初始 workspace。
+
+## 导出结果与验证代码
+
+```bash
+# 只读轻量 session/final 元数据及 TensorBoard 标量，不读取 checkpoint 或逐 token 数组。
+python -m uni_agent.ascendc.report "$RUN_DIR" --output "$REPORT_DIR"
+
+# 在匹配的测试环境内，指定 POLAR_ROOT、DATASET_ROOT、TRAIN_PYTHON；可另设 TEST_DEPS。
+bash scripts/validate_core.sh
+```
+
+报告同时保留“已完成轨迹”和“全部启动轨迹”两种通过率分母；无终判记录不等于仍在推理。实时指标口径见部署指南。
 
 本项目保留上游 Apache-2.0 许可、版权及原提交历史。[精简范围与验证](docs/CORE.zh-CN.md)说明本分支保留的能力、依赖恢复及与首版的差异。

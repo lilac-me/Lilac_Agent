@@ -28,11 +28,16 @@ def snapshot(run):
     pending = sum((path / "request.json").is_file() and not any((path / n).exists() for n in
                   ("result.json", "infrastructure-error.json", "cancel")) for path in queue.glob("*"))
     failed = len(list(queue.glob("*/infrastructure-error.json")))
-    measured = [row for row in finals if row.get("cases_total")]
+    measured = [row for row in finals if row.get("cases_total") and row.get("cases_passed") is not None]
     n = len(finals)
-    metrics = {"finalized_episodes": n, "pending_judgments": pending, "infrastructure_failures": failed,
+    started = len(list(episodes.glob("*/session.json")))
+    passed = sum(row["cases_passed"] == row["cases_total"] for row in measured)
+    metrics = {"started_episodes": started, "finalized_episodes": n, "device_measured_episodes": len(measured),
+               "pending_judgments": pending, "infrastructure_failures": failed,
                "distinct_candidates": candidates, "skill_invocations": skills,
-               "active_episodes": sum(not (p.parent / "final.json").exists() for p in episodes.glob("*/session.json"))}
+               # These include failed sessions: a missing final is not proof of active inference.
+               "unfinalized_episodes": sum(not (p.parent / "final.json").exists() for p in episodes.glob("*/session.json")),
+               "all_cases_passed_episodes": passed}
     judgments = [json.loads(path.read_text()) for path in episodes.glob("*/feedback-*.json")]
     judgments = [row for row in judgments if row.get("cached") is False]
     metrics["candidate_judgments"] = len(judgments)
@@ -49,9 +54,12 @@ def snapshot(run):
     if n:
         metrics.update(reward_mean=sum(row["reward"] for row in finals)/n,
                        truncation_rate=sum(row.get("truncated", False) for row in finals)/n,
+                       token_limit_rate=reasons.get("token_limit", 0)/n,
+                       all_cases_passed_rate=passed/n,
                        compile_rate=sum(row.get("compile_ok", False) for row in finals)/n)
     if measured:
-        metrics["all_cases_passed"] = sum(row["cases_passed"] == row["cases_total"] for row in measured)/len(measured)
+        # Legacy metric: its denominator is device-measured episodes, not all finalized episodes.
+        metrics["all_cases_passed"] = passed/len(measured)
         metrics["case_pass_rate"] = sum(row["cases_passed"]/row["cases_total"] for row in measured)/len(measured)
     return {"metrics": metrics, "termination_counts": reasons, "updated_at": time.time()}
 

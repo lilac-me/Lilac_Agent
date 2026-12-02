@@ -17,4 +17,4 @@ verl 由 `scripts/bootstrap_verl.py` 按 `upstream.lock.json` 拉取固定提交
 
 上游可选 `recipe` 子模块不用于此入口，bootstrap 不初始化它。Polar、cannbot skills、CANN SDK、数据和模型仍按部署指南在站点单独配置。
 
-`docs/ascendc/evidence/` 保存首版真卡和恢复验收记录，属于历史验证证据；本次精简验证见 `docs/CORE.zh-CN.md`，不把 CPU 回归表述为新一轮 NPU 训练。
+`docs/ascendc/evidence/` 保存标明日期和来源的真卡验收与结果汇总。0.2.0 的[交接说明](docs/HANDOFF.zh-CN.md)、[CPU 回归](docs/CORE.zh-CN.md)和[混合算子 8 步训练](docs/ascendc/KERNELGEN-8STEPS.zh-CN.md)分别记录交付范围、软件验证与实际训练结果；不把静态适配或 CPU 回归当作所有任务的真卡认证。

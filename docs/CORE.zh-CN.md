@@ -29,7 +29,25 @@ bootstrap 从官方仓库拉取固定 SHA，检查补丁摘要，应用 4 个运
 
 `verl/` 在部署时仍存在，但被 Git 忽略；它的上游文件不再是本项目的维护面。FSDP2/offload、GDN Ulysses CP、chunk loss 和位置编码修复仍保留。镜像、Polar、cannbot、SDK、模型和数据的站点依赖见[部署指南](../examples/ascendc_operator/DEPLOYMENT.zh-CN.md)。
 
-## 验证方式
+## 当前交付：0.2.0
+
+面向团队交接的入口为[交接说明](HANDOFF.zh-CN.md)，实际混合算子训练证据见[8 步结果](ascendc/KERNELGEN-8STEPS.zh-CN.md)。本轮整理保留训练算法与锁定依赖，补充结果导出、指标分母、部署说明和安装包夹具。
+
+2026-12-02，在新的独立目录及测试 Ray 实例完成验证，未附着已有训练集群，也未重新启动训练：
+
+| 检查 | 结果 |
+| --- | --- |
+| 维护规模 | 169 个文件；运行时与训练入口 16,196 行，测试另 16,006 行，均含注释/空行，不含生成的 verl 或 Git 历史 |
+| 锁定依赖 | 从本地 Git 镜像恢复固定 verl SHA；补丁及文件摘要校验通过 |
+| 完整 CPU 回归 | **902 passed, 6 skipped**，164.83 秒；使用 `bash scripts/validate_core.sh` |
+| 原始记录核对 | 新 report 命令还原全部 8 步 reward、通过数和截断数；96 条启动 / 88 条完成 / 35 条全通过，未关联 session 为 0 |
+| 实时统计 | 已测量 70 条；35/88 完成轨迹全通过与旧字段 35/70 分开记录；8 条无终判没有标为活跃进程 |
+| 安装包 | `uni_agent-0.2.0-py3-none-any.whl` 构建成功；104 个文件，包含训练入口、配置及 2 份 C++ 验收夹具，不含 vendored verl |
+| 文档和脚本 | 相对链接有效，19 段 shell 示例可解析；修改文件通过 diff 空白检查 |
+
+安装包使用 `python -m pip wheel --no-deps --wheel-dir /tmp/lilac-core-wheels .` 的隔离构建环境。旧镜像自带 setuptools 不能解析本项目的 PEP 621 许可证声明；不要通过 `--no-build-isolation` 绕过 `setuptools>=77` 要求，也无需升级训练环境中的运行依赖。完整回归含可选依赖跳过项及上游弃用警告；CPU 通过不代替新增任务的 NPU 验收。
+
+## 历史精简验证：2026-11-27
 
 本次验证在隔离 checkout 中进行，不覆盖已有训练目录、checkpoint 或日志。依赖恢复需与首版逐文件比较，训练启动参数需保持一致；CPU 回归与 Hydra 预检不等同于重新跑了一轮 NPU 训练。
 
@@ -58,4 +76,4 @@ RAY_ADDRESS=local RAY_TMPDIR=/tmp/lilac-core-ray-tests \
 "$TRAIN_PYTHON" -m pip wheel --no-deps --wheel-dir /tmp/lilac-core-wheels .
 ```
 
-完整回归最终在 SWE CPU 开发机完成。最初在现有 NPU worker 上的扩展回归遇到 `/proc` 无进程视图，Ray 初始化失败，因此未把该次失败归为代码通过；切到 CPU 环境后完成上表结果。重新提交 NPU 训练前仍需检查 worker 的 `/proc`、设备和 Ray 状态。本次没有重新执行模型训练或真卡算子生成；首版真卡及 8 步训练证据见[历史验证记录](../examples/ascendc_operator/VALIDATION.zh-CN.md)。
+11 月 27 日的完整回归最终在 SWE CPU 开发机完成。最初在现有 NPU worker 上的扩展回归遇到 `/proc` 无进程视图，Ray 初始化失败，因此未把该次失败归为代码通过；切到 CPU 环境后完成上表结果。重新提交 NPU 训练前仍需检查 worker 的 `/proc`、设备和 Ray 状态。当日精简验证未重新训练；后续混合算子训练及首版真卡证据见[验证记录](../examples/ascendc_operator/VALIDATION.zh-CN.md)。
