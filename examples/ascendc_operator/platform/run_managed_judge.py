@@ -137,11 +137,15 @@ def execute(work, seed, cards, name, existing, cancel):
     record=json.loads((output/"qualification.json").read_text())
     if record["candidate_sha256"]!=sha or record["seed"]!=seed or record.get("task_sha256")!=project.task_sha256:
         raise ValueError("Job returned a different candidate or benchmark seed")
+    if project.backend == "cuda_cpp" and not record.get("infrastructure_failure"):
+        if (record["metrics"].get("operator_backend") != project.backend
+                or record["metrics"].get("device_name") != project.judge_device):
+            raise ValueError("Independent judge returned a different GPU backend/device")
     record.update(job_id=job_id,run_id=run_id)
     perf=output/"performance.json"
     if perf.is_file():
         cases=json.loads(perf.read_text()).get("per_case",[])
-        record["per_case"]=[{k:case.get(k) for k in ("case","shape","dtype","ref_us","asc_us","speedup")}
+        record["per_case"]=[{k:case.get(k) for k in ("case","uuid","shape","dtype","ref_us","asc_us","kernel_us","speedup")}
                             for case in cases[:project.cases_total]]
     verify=output/"verify_report.json"
     if verify.exists():

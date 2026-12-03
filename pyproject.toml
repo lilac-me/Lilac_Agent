@@ -117,7 +117,7 @@ version = {file = "uni_agent/version/version"}
 "" = "."
 
 [tool.setuptools.packages.find]
-include = ["uni_agent*", "examples", "examples.ascendc_operator*"]
+include = ["uni_agent*", "examples", "examples.ascendc_operator*", "examples.cuda_operator*"]
 
 [tool.setuptools.package-data]
 uni_agent = ["version/*"]
@@ -125,6 +125,7 @@ uni_agent = ["version/*"]
     "*.yaml", "*.json", "*.sh", "platform/*.json", "platform/*.sh", "platform/ssh-bin/*",
     "fixtures/*/kernel/op_host/*.cpp", "fixtures/*/kernel/op_kernel/*.cpp",
 ]
+"examples.cuda_operator" = ["*.json", "*.sh", "skills/*/*.md", "fixtures/*/*.cpp", "fixtures/*/*.cu"]
 
 [tool.pytest.ini_options]
 markers = [

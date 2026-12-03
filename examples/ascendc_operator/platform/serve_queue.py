@@ -74,7 +74,7 @@ t.write_bytes(base64.b64decode(sys.argv[2],validate=True));os.replace(t,p)"""
 
 
 def deliver_compiler_log(uid, work, record):
-    if record["metrics"].get("error_type") != "ascendc_compile_failed":
+    if record["metrics"].get("error_type") not in {"ascendc_compile_failed", "compile_failed"}:
         return
     source = work / "native-results" / "metrics_error.log"
     if not source.is_file():
@@ -264,7 +264,9 @@ def probe_platform_health():
     # Idle controllers also need an authentication probe; a heartbeat alone
     # cannot authorize starting a long training run after a CLI session expires.
     bank("list", "--page", "1", "--page-size", "1")
-    save(Path(RUN) / "controller/platform-health.json", {"checked_at": time.time(), "reachable": True})
+    site = settings()
+    save(Path(RUN) / "controller/platform-health.json", {"checked_at": time.time(), "reachable": True,
+         "operator_backend": site.get("operator_backend", "ascendc"), "judge_device": site.get("expected_device")})
 
 
 def main(root, finish, qualification, use_cpu, wait_for_owner, job=None, judge_cards=1):

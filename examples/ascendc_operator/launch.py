@@ -74,6 +74,10 @@ def preflight(config, *, live=False):
     validate(config)
     run = Path(config["run_dir"])
     manifest = json.loads((run / "dataset-manifest.json").read_text())
+    judge = config.get("judge", {"operator_backend": "ascendc", "device": None})
+    if (judge["operator_backend"] != manifest.get("operator_backend", "ascendc")
+            or judge.get("device") != manifest.get("judge_device")):
+        raise ValueError("Training judge target differs from the prepared dataset manifest")
     for task_id, entry in manifest["tasks"].items():
         task = json.loads((run / entry["stage"]).parent.joinpath("task.json").read_text())
         bind_project(run, {key: task[key] for key in ("task_id", "task_sha256", "op_name", "cases_total")})
@@ -100,6 +104,9 @@ def preflight(config, *, live=False):
             raise ValueError("Remote platform authorization needs renewal before training")
         health_path = run / "controller/platform-health.json"
         health = json.loads(health_path.read_text()) if health_path.exists() else {}
+        if manifest.get("operator_backend") == "cuda_cpp" and (
+                health.get("operator_backend") != "cuda_cpp" or health.get("judge_device") != manifest["judge_device"]):
+            raise ValueError("Controller health belongs to a different judge backend/device")
         if not health.get("reachable") or time.time() - health.get("checked_at", 0) > 120:
             raise ValueError("The remote controller has no recent authenticated platform health check")
         acceptance = json.loads((run / "acceptance.json").read_text())

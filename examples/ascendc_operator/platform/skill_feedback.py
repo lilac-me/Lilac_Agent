@@ -24,6 +24,11 @@ def classifier():
 
 
 def skill_feedback(work, record):
+    if settings().get("operator_backend", "ascendc") == "cuda_cpp":
+        correct = record["metrics"].get("correctness_ok") is True
+        skill = "cuda-performance" if correct else "cuda-debugging"
+        return {"guidance": "调用 Skill " + skill + "，读取 judge_out 中的编译、精度及性能证据，再修改 CUDA 源码并 CheckProject。",
+                "skills": [skill], "classifier": "cuda_cpp_v1", "next_stage": "optimize" if correct else "repair"}
     with TemporaryDirectory() as tmp:
         metrics = Path(tmp)/"metrics.json"
         metrics.write_text(json.dumps(record["metrics"]))

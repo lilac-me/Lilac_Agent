@@ -15,10 +15,14 @@ from uni_agent.ascendc.dataset import discover, revision, rl_row, split_tasks
 
 
 def prepare(root, polar, output, *, operators=None, seeds=4, split_seed=42, validation_fraction=0.1,
-            split_by="operator", skill_bundle=None, sdk_root=None):
+            split_by="operator", skill_bundle=None, sdk_root=None, backend="ascendc"):
     import pyarrow as pa
     import pyarrow.parquet as pq
 
+    if backend not in {"ascendc", "cuda_cpp"}:
+        raise ValueError("Unknown operator backend")
+    if backend == "cuda_cpp" and (not operators or sdk_root):
+        raise ValueError("CUDA v1 requires an explicit operator subset and no Ascend SDK")
     tasks = discover(root)
     source_commit, polar_commit = revision(root), revision(polar)
     if operators:
@@ -35,7 +39,7 @@ def prepare(root, polar, output, *, operators=None, seeds=4, split_seed=42, vali
     else:
         raise ValueError("split_by must be operator or seed")
     # Validate every selected task before writing partial output.
-    rendered = {task["task_sha256"]: (reference_source(task), list(case_sidecars(task))) for task in tasks}
+    rendered = {task["task_sha256"]: (reference_source(task, backend=backend), list(case_sidecars(task))) for task in tasks}
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=False)
     canonical = Path(polar).resolve() / "operator_runtime_t2a"
@@ -49,7 +53,11 @@ def prepare(root, polar, output, *, operators=None, seeds=4, split_seed=42, vali
         reference = inputs / (task["op_name"] + ".py")
         reference.write_text(text)
         reference.with_suffix(".json").write_text("".join(json.dumps(case) + "\n" for case in cases))
-        subprocess.run([sys.executable, str(canonical / "runtime/prepare_operator_workdir.py"),
+        if backend == "cuda_cpp":
+            from examples.cuda_operator.prepare import stage_workspace
+            stage_workspace(stage, task["op_name"])
+        else:
+            subprocess.run([sys.executable, str(canonical / "runtime/prepare_operator_workdir.py"),
                         "--backend", "ascendc", "--op-name", task["op_name"],
                         "--workdir", str(stage), "--canonical-root", str(canonical),
                         "--task-path", str(reference), "--only-project-skills", "--require-claude"], check=True,
@@ -88,12 +96,20 @@ def prepare(root, polar, output, *, operators=None, seeds=4, split_seed=42, vali
         destination.symlink_to(sdk_root, target_is_directory=True)
     skills = {path.parent.name: hashlib.sha256(path.read_bytes()).hexdigest()
               for path in (output / "shared/.claude/skills").glob("*/SKILL.md")}
-    if "tilelang2ascend-translator" not in skills:
-        raise ValueError("The cannbot PyTorch/TileLang-to-AscendC translator skill is required")
+    required = ({"cuda-kernel-generation", "cuda-debugging", "cuda-performance"} if backend == "cuda_cpp"
+                else {"tilelang2ascend-translator"})
+    if not required.issubset(skills):
+        raise ValueError("Missing required operator skills: " + str(sorted(required - skills.keys())))
     counts = {}
     for split, selected, first in (("train", train, 22000), ("val", val, 92000)):
         rows = [rl_row(task, first + i * 71, n * seeds + i)
                 for n, task in enumerate(selected) for i in range(seeds)]
+        if backend == "cuda_cpp":
+            for row in rows:
+                row["extra_info"]["tools_kwargs"]["task"]["metadata"].update(
+                    operator_backend=backend, judge_device="NVIDIA L20")
+                for message in row["prompt"]:
+                    message["content"] = message["content"].replace("AscendC", "CUDA C++").replace("cannbot skills", "CUDA skills")
         pq.write_table(pa.Table.from_pylist(rows), output / (split + ".parquet"))
         counts[split] = len(rows)
     manifest = {"schema_version": 1, "source_commit": source_commit, "polar_commit": polar_commit,
@@ -102,6 +118,8 @@ def prepare(root, polar, output, *, operators=None, seeds=4, split_seed=42, vali
                 "skill_instruction_sha256": skills,
                 "role_sha256": hashlib.sha256((output / "shared/CLAUDE.md").read_bytes()).hexdigest(),
                 "sdk_root": str(sdk_root) if sdk_root else None}
+    if backend == "cuda_cpp":
+        manifest.update(operator_backend=backend, judge_device="NVIDIA L20")
     (output / "dataset-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
     print(json.dumps({"tasks": len(tasks), "rows": counts, "split_by": split_by, "output": str(output)}))
 
@@ -118,6 +136,7 @@ def main():
     parser.add_argument("--split-by", choices=["operator", "seed"], default="operator")
     parser.add_argument("--skill-bundle", type=Path, help="Optional versioned cannbot skill override bundle")
     parser.add_argument("--sdk-root", type=Path, help="Versioned CANN SDK reference snapshot")
+    parser.add_argument("--backend", choices=["ascendc", "cuda_cpp"], default="ascendc")
     args = parser.parse_args()
     prepare(**vars(args))
 

@@ -17,20 +17,48 @@ class Project:
     task_id: str | None = None
     task_sha256: str | None = None
     stage: Path | None = None
+    backend: str = "ascendc"
+    judge_device: str | None = None
+
+    def __post_init__(self):
+        if self.backend not in {"ascendc", "cuda_cpp"}:
+            raise ValueError("Unknown operator backend")
+        if self.backend == "cuda_cpp" and self.judge_device != "NVIDIA L20":
+            raise ValueError("CUDA v1 requires an explicitly bound NVIDIA L20 judge")
 
     @property
     def host(self):
+        if self.backend == "cuda_cpp":
+            return f"{self.op_name}/binding.cpp"
         return f"{self.op_name}/kernel/op_host/{self.op_name}.cpp"
 
     @property
     def device(self):
+        if self.backend == "cuda_cpp":
+            return f"{self.op_name}/kernel.cu"
         return f"{self.op_name}/kernel/op_kernel/{self.op_name}_kernel.cpp"
 
     @property
     def editable(self):
         core = (self.host, self.device)
         return (core + (f"{self.op_name}/kernel/ops.h", f"{self.op_name}/kernel/register.cpp",
-                        f"{self.op_name}/model_new_ascendc.py")) if self.task_id else core
+                        f"{self.op_name}/model_new_ascendc.py")) if self.task_id and self.backend == "ascendc" else core
+
+    @property
+    def evaluator(self):
+        return "tools/cuda_eval_pipeline.sh" if self.backend == "cuda_cpp" else "tools/ascendc_eval_pipeline.sh"
+
+    @property
+    def translator(self):
+        return "cuda-kernel-generation" if self.backend == "cuda_cpp" else "tilelang2ascend-translator"
+
+    @property
+    def profiling_skill(self):
+        return "cuda-performance" if self.backend == "cuda_cpp" else "ops-profiling"
+
+    @property
+    def judge_identity(self):
+        return {"operator_backend": self.backend, "judge_device": self.judge_device} if self.backend == "cuda_cpp" else {}
 
     @property
     def archive(self):
@@ -38,13 +66,13 @@ class Project:
 
     @property
     def command(self):
-        return ("bash /opt/workspace/agent_workdir/tools/ascendc_eval_pipeline.sh --op_name "
+        return (f"bash /opt/workspace/agent_workdir/{self.evaluator} --op_name "
                 f"{self.op_name} --impl output/submission/{self.archive} --out_dir judge_out")
 
     @property
     def metadata(self):
         return ({"task_id": self.task_id, "task_sha256": self.task_sha256,
-                 "op_name": self.op_name, "cases_total": self.cases_total} if self.task_id else {})
+                 "op_name": self.op_name, "cases_total": self.cases_total, **self.judge_identity} if self.task_id else {})
 
 
 current_project = ContextVar("ascendc_project", default=Project())
@@ -56,6 +84,10 @@ def bind_project(run, metadata):
             raise ValueError("Non-GELU tasks require a verified task manifest")
         return Project(stage=run / "staging")
     manifest = json.loads((run / "dataset-manifest.json").read_text())
+    backend = manifest.get("operator_backend", "ascendc")
+    device = manifest.get("judge_device")
+    if metadata.get("operator_backend", backend) != backend or metadata.get("judge_device", device) != device:
+        raise ValueError("Request backend/device differs from the frozen dataset manifest")
     entry = manifest["tasks"][metadata["task_id"]]
     stage = (run / entry["stage"]).resolve()
     if not stage.is_relative_to(run.resolve()):
@@ -70,4 +102,4 @@ def bind_project(run, metadata):
         source = (stage / name).resolve()
         if not source.is_relative_to(stage) or hashlib.sha256(source.read_bytes()).hexdigest() != expected:
             raise ValueError("Immutable task reference was modified")
-    return Project(task["op_name"], task["cases_total"], task["task_id"], task["task_sha256"], stage)
+    return Project(task["op_name"], task["cases_total"], task["task_id"], task["task_sha256"], stage, backend, device)

@@ -8,10 +8,15 @@ import re
 from .dataset import verify_task
 
 
-def reference_source(task):
+def reference_source(task, *, backend="ascendc"):
+    if backend not in {"ascendc", "cuda_cpp"}:
+        raise ValueError("Unknown reference backend")
     verify_task(task)
     definition = task["definition"]
     reference = definition["reference"]
+    if backend == "cuda_cpp":
+        from examples.cuda_operator.prepare import validate_reference
+        validate_reference(reference)
     run = next(node for node in ast.parse(reference).body if isinstance(node, ast.FunctionDef) and node.name == "run")
     args = run.args
     if args.vararg or args.kwarg or args.posonlyargs:
@@ -54,7 +59,7 @@ def get_input_groups():
     # Runs only inside the isolated native judge, never during catalog discovery.
     import json
     import os
-    import torch_npu
+    {"import torch_npu" if backend == "ascendc" else "# CUDA judge uses the pinned CPU input generator without torch_npu."}
     from npu_kernelbench.data.definition import Definition
     from npu_kernelbench.data.workload import Workload
     from npu_kernelbench.evaluator.generator import gen_inputs

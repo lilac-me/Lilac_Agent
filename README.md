@@ -1,4 +1,4 @@
-# Lilac Agent — AscendC 核心分支
+# Lilac Agent — NPU 训练 / L20 判题开发分支
 
 基于 Uni-Agent / verl 的 AscendC Agentic RL 框架：输入 PyTorch 算子任务，策略通过 cannbot skills 生成并迭代 AscendC 工程，由独立 Polar NPU 作业编译、校验精度与性能，再用 ladder reward 进行 GRPO 训练。
 
@@ -16,6 +16,10 @@ flowchart LR
 ```
 
 本分支 `core/ascendc` 只维护算子 Agent 训练主链路。交接版本为 **0.2.0**；完整首版保留在 `main` / `lilac-v0.1.0`。上游 verl 使用固定提交和经校验的补丁，在部署时恢复。
+
+## 异构判题开发分支
+
+当前 `feat/npu-l20-judge` 在 0.2.0 上增加 **NPU 训练 + L20 CUDA C++ 判题**。这是待真卡验收的实验扩展；[部署、接口与验收范围](examples/cuda_operator/README.zh-CN.md)单独说明。下方 8 步成绩仍属于原 AscendC 实验。
 
 ## 从这里开始
 
@@ -36,7 +40,7 @@ flowchart LR
 
 `dataset/` 的 SFT/已有 Agent 轨迹与 `rl-seed-task/` 在线 RL 任务使用独立入口，不把历史回答当作当前策略 rollout。
 
-## 快速使用
+## AscendC 基线快速使用
 
 先按部署指南配置匹配的 Ascend 镜像、Polar、模型和共享目录。首次运行 bootstrap 从官方仓库恢复 `upstream.lock.json` 固定的 verl，并应用本仓库补丁；生成的 `verl/` 被 Git 忽略。不会自动覆盖已有修改。
 

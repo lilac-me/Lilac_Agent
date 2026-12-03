@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "require_all_tasks_qualified": true,
+  "job_id": "npu-l20-cuda-qwen27b-001",
+  "run_dir": "/shared/cuda/runs/multitask-001",
+  "model_path": "/shared/models/Qwen3.8-27B",
+  "python": "/shared/env/bin/python",
+  "uni_agent_root": "/shared/uni-agent",
+  "polar_root": "/shared/polar",
+  "checkpoint_dir": "/shared/cuda/checkpoints/multitask-001",
+  "source_env": [
+    "/usr/local/Ascend/cann-9.1.0/set_env.sh",
+    "/usr/local/Ascend/nnal/atb/set_env.sh"
+  ],
+  "environment": {
+    "UNI_AGENT_VLLM_DIST_PORT_BASE": "31200"
+  },
+  "resources": {
+    "train_devices": [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "context_parallel": 4,
+    "tensor_parallel": 4,
+    "ray_address": "http://127.0.0.1:18465"
+  },
+  "training": {
+    "steps": 8,
+    "prompts_per_batch": 3,
+    "rollouts_per_prompt": 4,
+    "max_prompt_tokens": 32768,
+    "max_response_tokens": 229376,
+    "context_tokens": 262144,
+    "rollout_memory_utilization": 0.55
+  },
+  "agent": {
+    "context_loading": "tools",
+    "max_output_tokens": 8192,
+    "max_turns": 120,
+    "generation_checks": 40,
+    "optimization_checks": 4,
+    "deduplicate_skills": true
+  },
+  "judge": {
+    "operator_backend": "cuda_cpp",
+    "device": "NVIDIA L20"
+  }
+}

@@ -37,7 +37,7 @@ def submit(run, operator, source, seed, kind):
         pack(work, project.stage, candidate)
     finally:
         current_project.reset(token)
-    request = {**meta, "seed": seed, "phase": "final", "candidate_sha256": hashlib.sha256(candidate.read_bytes()).hexdigest()}
+    request = {**project.metadata, "seed": seed, "phase": "final", "candidate_sha256": hashlib.sha256(candidate.read_bytes()).hexdigest()}
     queue = run / "managed-queue"; queue.mkdir(exist_ok=True)
     pending = queue / (".pending-"+uid); pending.mkdir()
     shutil.copyfile(candidate, pending / project.archive)
@@ -64,7 +64,7 @@ def collect(run, receipts):
                 ("candidate_sha256", "task_sha256", "task_id", "op_name", "seed", "cases_total")):
             raise ValueError("Acceptance request identity has changed")
         result = managed_judge_result(record, job_id=record["job_id"], candidate_sha256=sha, seed=request["seed"],
-                                      expected_cases=project.cases_total, task_sha256=project.task_sha256)
+                                      expected_cases=project.cases_total, task_sha256=project.task_sha256, **project.judge_identity)
         if (not result.reward > 0 or result.extra_info.get("cases_total") != project.cases_total
                 or not isinstance(record.get("case_oks"), list)):
             raise ValueError("Acceptance needs a real device reward and complete workload coverage")

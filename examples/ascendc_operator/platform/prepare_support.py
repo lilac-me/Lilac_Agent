@@ -7,7 +7,12 @@ import subprocess
 import tarfile
 
 
-def prepare(polar, dataset, output):
+def prepare(polar, dataset, output, *, backend="ascendc"):
+    if backend == "cuda_cpp":
+        from examples.cuda_operator.support import prepare as prepare_cuda
+        return prepare_cuda(polar, dataset, output)
+    if backend != "ascendc":
+        raise ValueError("Unknown support runtime backend")
     revisions = {name + "_commit": subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
                  for name, root in (("polar", polar), ("dataset", dataset))}
     canonical = polar / "operator_runtime_t2a"
@@ -41,4 +46,5 @@ if __name__ == "__main__":
     parser.add_argument("polar", type=Path)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--backend", choices=["ascendc", "cuda_cpp"], default="ascendc")
     prepare(**vars(parser.parse_args()))

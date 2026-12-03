@@ -36,19 +36,19 @@ def tool(name, description, fields, optional=(), typed=None):
             "required":list(fields),"additionalProperties":False}}
 
 
-TOOLS = [tool("Read","Read a workspace source file or a cannbot skill, or list a directory. Use offset and limit to read specific lines.",["file_path"],
+TOOLS = [tool("Read","Read a workspace source file or a task skill, or list a directory. Use offset and limit to read specific lines.",["file_path"],
               typed={"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1}}),
-         tool("Glob","Find matching files in the workspace, cannbot workflows or official CANN SDK.",["pattern"],["path"]),
+         tool("Glob","Find matching files in the workspace, task skills or installed SDK references.",["pattern"],["path"]),
          tool("Grep","Search sources or SDK references with a regular expression. Choose file names or matching lines and their context.",["pattern"],["path"],
               typed={"output_mode":{"enum":["content","files_with_matches"],"type":"string"},
                      "head_limit":{"type":"integer","minimum":1,"maximum":160},
                      "-C":{"type":"integer","minimum":0,"maximum":12},"-n":{"type":"boolean"},"-i":{"type":"boolean"}}),
-         tool("Skill","Invoke a named cannbot workflow. Pass output_dir and, for repairs, the error and its evidence paths in args.",["skill"],["args"]),
+         tool("Skill","Invoke an installed task skill. Pass output_dir and, for repairs, the error and its evidence paths in args.",["skill"],["args"]),
          tool("Bash","Run the fixed Polar evaluator command from CLAUDE.md on the dedicated judge.",["command"]),
          tool("Write","Write an implementation file listed as editable for this task.",["file_path","content"]),
          tool("Edit","Replace an exact literal string within an editable implementation file.",["file_path","old_string","new_string"]),
          tool("SubmitProject","Submit both full source files together to the independent Polar judge.",["host","device"]),
-         tool("CheckProject","Build and evaluate the current project. Returns actual compiler/NPU diagnostics.",[]),
+         tool("CheckProject","Build and evaluate the current project. Returns actual compiler/device diagnostics.",[]),
          tool("Finish","Select the best measured submission and run the independent final judge.",[])]
 
 
@@ -62,7 +62,7 @@ def is_evaluator_command(command):
         args=args[3:]
     if args[:1] == ["bash"]:
         args=args[1:]
-    if not args or args[0].removeprefix(BASE).removeprefix("./") != "tools/ascendc_eval_pipeline.sh":
+    if not args or args[0].removeprefix(BASE).removeprefix("./") != project.evaluator:
         return False
     options = [a for a in args[1:] if a!="--incremental"]
     return len(options)==6 and dict(zip(options[::2],options[1::2])) == {
@@ -95,7 +95,7 @@ def read_file(stage, project, raw, page=None):
         return "Read input/, "+task.op_name+"/, .claude/skills/ or .claude/workflows/."
     if target.is_dir():
         return "\n".join(sorted(f.name for f in target.iterdir())[:170])
-    if target.is_file() and target.suffix in {".cpp",".h",".py",".md",".txt",".json",".sh"}:
+    if target.is_file() and target.suffix in {".cpp",".cu",".h",".py",".md",".txt",".json",".sh"}:
         return sdk_reference.read_text_page(target,page)
     return "No such project document. Read the parent directory to see its entries."
 
@@ -189,6 +189,7 @@ async def judge(queue, package, seed, phase):
                 await asyncio.sleep(4)
         record = json.loads((ready/"result.json").read_text())
         result = managed_judge_result(record,job_id=record["job_id"],candidate_sha256=sha,seed=seed,
+                                      **task.judge_identity,
                                       **({"expected_cases":task.cases_total, "task_sha256":task.task_sha256} if task.task_id else {}))
         evidence = ready/"compiler-evidence.json"
         if evidence.is_file():
@@ -271,14 +272,14 @@ async def _run_episode(*, session, raw_prompt, tools_kwargs, model_name, qualifi
             "precedence over the role's full-correctness and performance completion objectives for this run."
         )
     skills = {p.parent.name for p in (stage/".claude/skills").glob("*/SKILL.md")}
-    translator = ".claude/skills/tilelang2ascend-translator/SKILL.md"
+    translator = ".claude/skills/"+task.translator+"/SKILL.md"
     if context_loading == "inline":
         initial = "\n\n".join(n+"\n"+read_file(stage,episode,n) for n in (translator, "input/"+task.op_name+".py",*editable))
         initial += "\nThe original role and translator skill are loaded. "
     else:
         initial = ("The original role is loaded. Read the task and implementation files as needed: "
                    + ", ".join(("input/"+task.op_name+".py", *editable))
-                   + ". Invoke the applicable cannbot skills with Skill to load their instructions. ")
+                   + ". Invoke the applicable installed skills with Skill to load their instructions. ")
     messages = [dict(item) for item in raw_prompt]
     messages[-1]["content"] += ("\n\n"+initial+
         "Use Skill by name, Read for files, and Write or Edit for these implementation files: "+", ".join(editable)+". "
@@ -318,6 +319,7 @@ async def _run_episode(*, session, raw_prompt, tools_kwargs, model_name, qualifi
         shutil.copyfile(measured,package)
         result = managed_judge_result(record,job_id=record["job_id"],
                                       candidate_sha256=hashlib.sha256(package.read_bytes()).hexdigest(),seed=seed,
+                                      **task.judge_identity,
                                       **({"expected_cases":task.cases_total, "task_sha256":task.task_sha256} if task.task_id else {}))
         cache[initial_key] = (package,result,record)
         gen_checks = 1
@@ -325,7 +327,7 @@ async def _run_episode(*, session, raw_prompt, tools_kwargs, model_name, qualifi
     async def measure(*, terminal=False):
         nonlocal best,opt_checks,gen_checks,reward_signal,judge_seconds
         if set(core_files)-changed and not terminal:
-            return "Complete both original C++ placeholders before checking."
+            return "Complete both implementation placeholders before checking."
         key = source_key()
         number = len(history)+1
         cached = key in cache
@@ -360,8 +362,8 @@ async def _run_episode(*, session, raw_prompt, tools_kwargs, model_name, qualifi
         speed = best[1].extra_info.get("speedup_vs_torch") or 0
         complete = (opt_checks>=optimization_budget or speed>=1.1) if best[1].accuracy else gen_checks>=generation_budget
         if result.accuracy and speed<1.1 and opt_checks<optimization_budget:
-            route["performance_guidance"]="调用 Skill ops-profiling，读取逐 case 性能数据并修改源码后复测。"
-            route["skills"]=list(dict.fromkeys([*route["skills"],"ops-profiling"]))
+            route["performance_guidance"]="调用 Skill "+task.profiling_skill+"，读取逐 case 性能数据并修改源码后复测。"
+            route["skills"]=list(dict.fromkeys([*route["skills"],task.profiling_skill]))
         if qualification_source is not None and result.accuracy:
             complete=True
         if (qualification_source is not None and qualification_goal == "reward_signal"
@@ -397,7 +399,8 @@ async def _run_episode(*, session, raw_prompt, tools_kwargs, model_name, qualifi
         if best[1].accuracy:
             raise ValueError("The qualification starting point must actually fail the independent judge")
         messages[-1]["content"] += (
-            "\nResume the existing policy-authored implementation at Phase 4.4 of CLAUDE.md. "
+            ("\nResume the existing CUDA implementation using the installed GPU skills. " if task.backend == "cuda_cpp"
+             else "\nResume the existing policy-authored implementation at Phase 4.4 of CLAUDE.md. ") +
             "Both C++ files in the workspace are the implementation just measured by Polar. Read the reported "
             "error in judge_out/metrics_error.log and follow polar_skill_feedback.guidance. "
             f"Pass output_dir={task.op_name}/ and the error and evidence paths in Skill args. "
