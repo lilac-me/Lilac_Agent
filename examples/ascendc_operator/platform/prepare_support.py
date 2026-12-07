@@ -7,10 +7,12 @@ import subprocess
 import tarfile
 
 
-def prepare(polar, dataset, output, *, backend="ascendc"):
+def prepare(polar, dataset, output, *, backend="ascendc", judge_device=None):
     if backend == "cuda_cpp":
         from examples.cuda_operator.support import prepare as prepare_cuda
-        return prepare_cuda(polar, dataset, output)
+        return prepare_cuda(polar, dataset, output, judge_device=judge_device)
+    if judge_device is not None:
+        raise ValueError("judge_device is only supported for CUDA tasks")
     if backend != "ascendc":
         raise ValueError("Unknown support runtime backend")
     revisions = {name + "_commit": subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
@@ -47,4 +49,5 @@ if __name__ == "__main__":
     parser.add_argument("dataset", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--backend", choices=["ascendc", "cuda_cpp"], default="ascendc")
+    parser.add_argument("--judge-device", choices=["NVIDIA L20", "NVIDIA H20"])
     prepare(**vars(parser.parse_args()))

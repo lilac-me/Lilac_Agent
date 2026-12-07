@@ -4,9 +4,9 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 import shutil
+from uni_agent.ascendc.devices import cuda_judge_device
 
 BACKEND = "cuda_cpp"
-DEVICE = "NVIDIA L20"
 HERE = Path(__file__).resolve().parent
 SKILLS = ("cuda-kernel-generation", "cuda-debugging", "cuda-performance")
 
@@ -22,7 +22,8 @@ def validate_reference(source):
             raise ValueError("NPU-specific reference operation needs an explicit CUDA port")
 
 
-def stage_workspace(stage, op):
+def stage_workspace(stage, op, *, judge_device=None):
+    judge_device = cuda_judge_device(judge_device)
     project = stage / op
     project.mkdir()
     (project / "binding.cpp").write_text('''#include <torch/extension.h>
@@ -44,8 +45,8 @@ torch::Tensor forward_cuda(torch::Tensor input) {
     (stage / "tools").mkdir()
     # Agent Bash is a protocol alias intercepted by the runner, never an arbitrary shell.
     (stage / "tools/cuda_eval_pipeline.sh").write_text(
-        '#!/usr/bin/env bash\necho "Use CheckProject: this command is routed to an isolated L20 judge." >&2\nexit 64\n')
-    (stage / "CLAUDE.md").write_text(f'''# CUDA C++ operator generation on NVIDIA L20
+        '#!/usr/bin/env bash\necho "Use CheckProject: this command is routed to an isolated CUDA judge." >&2\nexit 64\n')
+    (stage / "CLAUDE.md").write_text(f'''# CUDA C++ operator generation on {judge_device}
 Read input/{op}.py and input/{op}.json for the exact input order, workloads and tolerance.
 Invoke Skill cuda-kernel-generation before implementing the extension.
 Edit {op}/binding.cpp and {op}/kernel.cu. The compiled extension must expose forward(*inputs).

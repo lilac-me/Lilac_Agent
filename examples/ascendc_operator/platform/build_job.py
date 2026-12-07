@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import tarfile
+from uni_agent.ascendc.devices import CUDA_JUDGE_DEVICES
 
 
 HERE = Path(__file__).resolve().parent
@@ -22,8 +23,8 @@ def settings():
     backend = config.get("operator_backend", "ascendc")
     if backend not in {"ascendc", "cuda_cpp"}:
         raise ValueError("Unknown site judge backend")
-    if backend == "cuda_cpp" and config.get("expected_device") != "NVIDIA L20":
-        raise ValueError("CUDA judge requires an explicit L20 target")
+    if backend == "cuda_cpp" and config.get("expected_device") not in CUDA_JUDGE_DEVICES:
+        raise ValueError("CUDA judge requires an explicit L20 or H20 target")
     return config
 
 
@@ -53,7 +54,7 @@ def job(name, seed, gpu_count, candidate, project):
     if config.get("operator_backend", "ascendc") != project.backend:
         raise ValueError("Site judge backend differs from the prepared task")
     if project.backend == "cuda_cpp" and (gpu_count != 1 or config["expected_device"] != project.judge_device):
-        raise ValueError("CUDA v1 judges require one matching L20 per isolated task")
+        raise ValueError("CUDA judges require one matching L20/H20 per isolated task")
     if re.fullmatch(r"uni-polar-[a-z0-9-]{1,48}", name) is None:
         raise ValueError("Invalid dedicated job name")
     if gpu_count not in (1, 2, 4) or gpu_count > config["max_cards"] or not 0 <= seed < 2**31:
@@ -72,7 +73,7 @@ def job(name, seed, gpu_count, candidate, project):
     if len(roles) != 1 or len(roles[0]["Resource"]) != 1:
         raise ValueError("Judge template must allocate exactly one role and resource group")
     if project.backend == "cuda_cpp":
-        # Keep the reviewed GPU template's CPU/RAM sizing; the runtime checks actual L20 identity.
+        # Keep the reviewed GPU template's CPU/RAM sizing; runtime checks exact GPU identity.
         roles[0]["Resource"][0].update(Gpu=gpu_count)
     else:
         roles[0]["Resource"][0].update(Gpu=gpu_count, Cpu=10*gpu_count, Memory=179200*gpu_count)

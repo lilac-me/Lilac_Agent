@@ -61,8 +61,9 @@ def unpack(path, root, op):
 def verify_device(expected):
     import torch
     from torch.utils.cpp_extension import CUDA_HOME
-    if expected != "NVIDIA L20" or not torch.cuda.is_available() or torch.cuda.device_count() != 1:
-        raise InfrastructureError("Expected exactly one isolated NVIDIA L20")
+    from uni_agent.ascendc.devices import CUDA_JUDGE_DEVICES
+    if expected not in CUDA_JUDGE_DEVICES or not torch.cuda.is_available() or torch.cuda.device_count() != 1:
+        raise InfrastructureError("Expected exactly one isolated, explicitly bound L20 or H20")
     actual = torch.cuda.get_device_name(0)
     if actual != expected:
         raise InfrastructureError(f"Expected {expected}, platform assigned {actual}")

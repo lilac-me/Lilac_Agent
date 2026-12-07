@@ -66,6 +66,58 @@ def test_cuda_requires_explicit_subset_and_rejects_ascend_sdk(tmp_path):
             prepare_dataset.prepare(tmp_path, tmp_path, tmp_path / "run", backend="cuda_cpp", **kw)
 
 
+def test_h20_binding_reaches_dataset_skills_and_rejects_l20_results(tmp_path, monkeypatch, polar_reward):
+    import pyarrow.parquet as pq
+    task = make_task(tmp_path, name="Gelu", count=3)
+    monkeypatch.setattr(prepare_dataset, "discover", lambda _: [task])
+    monkeypatch.setattr(prepare_dataset, "revision", lambda _: "pinned-test-revision")
+    run = tmp_path / "h20"
+    prepare_dataset.prepare(tmp_path, tmp_path, run, operators=["Gelu"], split_by="seed",
+                            backend="cuda_cpp", judge_device="NVIDIA H20")
+    metadata = {k: task[k] for k in ("task_id", "task_sha256", "op_name", "cases_total")}
+    project = bind_project(run, metadata)
+    assert project.judge_device == "NVIDIA H20"
+    assert "on NVIDIA H20" in (project.stage / "CLAUDE.md").read_text()
+    row = pq.read_table(run / "train.parquet").to_pylist()[0]
+    assert row["extra_info"]["tools_kwargs"]["task"]["metadata"]["judge_device"] == "NVIDIA H20"
+    with pytest.raises(ValueError, match="backend/device"):
+        bind_project(run, {**metadata, "judge_device": "NVIDIA L20"})
+    metrics, reward, infra = judge.score_result(
+        {"error_type": "", "case_oks": [True] * 3, "per_case": [{"speedup": 1.0}] * 3}, "a" * 64, "NVIDIA L20")
+    record = dict(metrics=metrics, candidate_sha256="a" * 64, seed=42,
+                  task_sha256=project.task_sha256, ladder_reward=reward, infrastructure_failure=infra)
+    with pytest.raises(ValueError, match="device"):
+        managed_judge_result(record, job_id="h20-test", candidate_sha256="a" * 64, seed=42,
+                             expected_cases=3, task_sha256=project.task_sha256, **project.judge_identity)
+
+
+@pytest.mark.parametrize("device", ["NVIDIA H20", "NVIDIA L20"])
+def test_cuda_probe_checks_exact_actual_device_before_execution(device, monkeypatch, tmp_path):
+    import torch
+    import torch.utils.cpp_extension as cpp
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/nvcc").touch()
+    monkeypatch.setattr(cpp, "CUDA_HOME", str(tmp_path))
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _: device)
+    monkeypatch.setattr(judge.shutil, "which", lambda _: "/test/tool")
+    class Probe:
+        def __add__(self, value):
+            return self
+        def item(self):
+            return 2
+    monkeypatch.setattr(torch, "ones", lambda *a, **kw: Probe())
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
+    assert judge.verify_device(device) == device
+    other = "NVIDIA L20" if device == "NVIDIA H20" else "NVIDIA H20"
+    with pytest.raises(judge.InfrastructureError, match="platform assigned"):
+        judge.verify_device(other)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 4)
+    with pytest.raises(judge.InfrastructureError, match="exactly one"):
+        judge.verify_device(device)
+
+
 def test_cuda_command_cannot_fall_back_to_ascend_or_arbitrary_shell(cuda_run):
     _, _, project = cuda_run
     token = current_project.set(project)
@@ -230,6 +282,42 @@ def test_pinned_generator_patch_preserves_cpu_values_without_torch_npu(monkeypat
     assert judge.unchanged(expected, actual)
     with pytest.raises(ValueError, match="dataset revision"):
         support.patch_generator(source.read_bytes() + b"\n")
+
+
+def test_packaged_cuda_runtime_cold_imports_without_any_npu_dependency(tmp_path):
+    import subprocess
+    base = os.environ.get("ASCENDC_KERNELGEN_ROOT")
+    polar = os.environ.get("ASCENDC_POLAR_ROOT")
+    if not base or not polar:
+        pytest.skip("Set pinned dataset and Polar roots for runtime packaging")
+    archive = tmp_path / "support.tar.xz"
+    support.prepare(Path(polar), Path(base).parent, archive, judge_device="NVIDIA H20")
+    with tarfile.open(archive) as package:
+        package.extractall(tmp_path / "runtime", filter="data")
+    runtime = tmp_path / "runtime"
+    script = '''import importlib.abc, sys
+class NoNPU(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "torch_npu" or fullname.startswith("torch_npu."):
+            raise AssertionError("CUDA runtime imported an NPU backend")
+sys.meta_path.insert(0, NoNPU())
+import torch
+from npu_kernelbench.evaluator.generator import gen_inputs
+from npu_kernelbench.evaluator.correctness import compute_error_stats
+from examples.cuda_operator.judge import compare_outputs
+assert compare_outputs(torch.ones(2), torch.ones(2), {})
+assert not any(x == "torch_npu" or x.startswith("torch_npu.") for x in sys.modules)
+'''
+    env = dict(os.environ, TORCH_DEVICE_BACKEND_AUTOLOAD="0",
+               PYTHONPATH=f"{runtime}:{runtime}/npu-kernelbench/src")
+    proc = subprocess.run([sys.executable, "-c", script], cwd=runtime, env=env,
+                          capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    manifest = json.loads(archive.with_suffix(".manifest.json").read_text())
+    assert manifest["judge_device"] == "NVIDIA H20"
+    assert manifest["evaluator_init_original_sha256"] == support.EVALUATOR_INIT_SHA256
+    with pytest.raises(ValueError, match="import adapter"):
+        support.patch_evaluator_init(b"unreviewed exports")
 
 
 def test_comparator_does_not_round_int64_or_accept_wrong_shapes(monkeypatch):

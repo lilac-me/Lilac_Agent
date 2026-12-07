@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from .dataset import SAFE_NAME, verify_task
+from .devices import CUDA_JUDGE_DEVICES
 
 
 @dataclass(frozen=True)
@@ -23,8 +24,8 @@ class Project:
     def __post_init__(self):
         if self.backend not in {"ascendc", "cuda_cpp"}:
             raise ValueError("Unknown operator backend")
-        if self.backend == "cuda_cpp" and self.judge_device != "NVIDIA L20":
-            raise ValueError("CUDA v1 requires an explicitly bound NVIDIA L20 judge")
+        if self.backend == "cuda_cpp" and self.judge_device not in CUDA_JUDGE_DEVICES:
+            raise ValueError("CUDA requires an explicitly bound NVIDIA L20 or NVIDIA H20 judge")
 
     @property
     def host(self):

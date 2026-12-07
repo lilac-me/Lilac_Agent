@@ -15,7 +15,7 @@ from uni_agent.ascendc.dataset import discover, revision, rl_row, split_tasks
 
 
 def prepare(root, polar, output, *, operators=None, seeds=4, split_seed=42, validation_fraction=0.1,
-            split_by="operator", skill_bundle=None, sdk_root=None, backend="ascendc"):
+            split_by="operator", skill_bundle=None, sdk_root=None, backend="ascendc", judge_device=None):
     import pyarrow as pa
     import pyarrow.parquet as pq
 
@@ -23,6 +23,11 @@ def prepare(root, polar, output, *, operators=None, seeds=4, split_seed=42, vali
         raise ValueError("Unknown operator backend")
     if backend == "cuda_cpp" and (not operators or sdk_root):
         raise ValueError("CUDA v1 requires an explicit operator subset and no Ascend SDK")
+    if backend == "cuda_cpp":
+        from uni_agent.ascendc.devices import cuda_judge_device
+        judge_device = cuda_judge_device(judge_device)
+    elif judge_device is not None:
+        raise ValueError("judge_device is only supported for CUDA tasks")
     tasks = discover(root)
     source_commit, polar_commit = revision(root), revision(polar)
     if operators:
@@ -55,7 +60,7 @@ def prepare(root, polar, output, *, operators=None, seeds=4, split_seed=42, vali
         reference.with_suffix(".json").write_text("".join(json.dumps(case) + "\n" for case in cases))
         if backend == "cuda_cpp":
             from examples.cuda_operator.prepare import stage_workspace
-            stage_workspace(stage, task["op_name"])
+            stage_workspace(stage, task["op_name"], judge_device=judge_device)
         else:
             subprocess.run([sys.executable, str(canonical / "runtime/prepare_operator_workdir.py"),
                         "--backend", "ascendc", "--op-name", task["op_name"],
@@ -107,7 +112,7 @@ def prepare(root, polar, output, *, operators=None, seeds=4, split_seed=42, vali
         if backend == "cuda_cpp":
             for row in rows:
                 row["extra_info"]["tools_kwargs"]["task"]["metadata"].update(
-                    operator_backend=backend, judge_device="NVIDIA L20")
+                    operator_backend=backend, judge_device=judge_device)
                 for message in row["prompt"]:
                     message["content"] = message["content"].replace("AscendC", "CUDA C++").replace("cannbot skills", "CUDA skills")
         pq.write_table(pa.Table.from_pylist(rows), output / (split + ".parquet"))
@@ -119,7 +124,7 @@ def prepare(root, polar, output, *, operators=None, seeds=4, split_seed=42, vali
                 "role_sha256": hashlib.sha256((output / "shared/CLAUDE.md").read_bytes()).hexdigest(),
                 "sdk_root": str(sdk_root) if sdk_root else None}
     if backend == "cuda_cpp":
-        manifest.update(operator_backend=backend, judge_device="NVIDIA L20")
+        manifest.update(operator_backend=backend, judge_device=judge_device)
     (output / "dataset-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
     print(json.dumps({"tasks": len(tasks), "rows": counts, "split_by": split_by, "output": str(output)}))
 
@@ -137,6 +142,7 @@ def main():
     parser.add_argument("--skill-bundle", type=Path, help="Optional versioned cannbot skill override bundle")
     parser.add_argument("--sdk-root", type=Path, help="Versioned CANN SDK reference snapshot")
     parser.add_argument("--backend", choices=["ascendc", "cuda_cpp"], default="ascendc")
+    parser.add_argument("--judge-device", choices=["NVIDIA L20", "NVIDIA H20"])
     args = parser.parse_args()
     prepare(**vars(args))
 
