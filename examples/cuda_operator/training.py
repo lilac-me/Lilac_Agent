@@ -19,8 +19,10 @@ def validate_resources(config):
             raise ValueError("Ray owns CUDA device assignment; remove NPU/device-mask overrides")
     world = len(r["train_devices"]) * r.get("nnodes", 1)
     batch = config["training"]["prompts_per_batch"] * config["training"]["rollouts_per_prompt"]
-    if batch % (world // r["context_parallel"]):
-        raise ValueError("Rollout batch must be divisible by the training data-parallel size")
+    # The pinned verl static-batch validator requires divisibility by the full
+    # GPU world, even though VeOmni also uses Ulysses sequence parallelism.
+    if batch % world:
+        raise ValueError("Rollout batch must be divisible by the static training GPU world size")
     if r.get("local_storage", False):
         if not r.get("control_node_id") or len(set(r.get("node_ids", []))) != r.get("nnodes", 1):
             raise ValueError("Local storage requires the control node and every training Ray node ID")
