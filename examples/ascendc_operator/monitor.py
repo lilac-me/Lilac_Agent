@@ -21,7 +21,8 @@ def monitor(config):
     logs = run / "logs"; logs.mkdir(exist_ok=True)
     uploader = None
     uploader_command = [sys.executable, "-u", "-m", "uni_agent.ascendc.checkpoints", str(run),
-                        config["checkpoint_dir"], job, "--steps", str(config["training"]["steps"])]
+                        os.getenv("UNI_AGENT_PERSIST_CHECKPOINT_DIR", config["checkpoint_dir"]),
+                        job, "--steps", str(config["training"]["steps"])]
     client = JobSubmissionClient(config["resources"]["ray_address"])
     previous = None
     with lock, SummaryWriter(str(run / "tensorboard/live_episodes")) as writer, (logs / ("watch-"+job+".log")).open("a") as log, (directory / "checkpoints.log").open("a") as upload_log:

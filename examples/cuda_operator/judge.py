@@ -74,6 +74,10 @@ def verify_device(expected):
         torch.cuda.synchronize()
     except Exception as error:
         raise InfrastructureError("GPU runtime probe failed") from error
+    # Images reused from H20 may export 9.0. Compile for the verified device,
+    # not that inherited image setting (L20 requires sm_89).
+    major, minor = torch.cuda.get_device_capability(0)
+    os.environ["TORCH_CUDA_ARCH_LIST"] = f"{major}.{minor}"
     return actual
 
 

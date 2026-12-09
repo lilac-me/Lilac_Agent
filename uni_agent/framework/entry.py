@@ -173,7 +173,13 @@ class AgentFrameworkRolloutAdapter:
             )
 
         gateway_manager = build_gateway_manager(config=config, llm_client=llm_client)
-        framework_worker = AgentFrameworkWorker.remote(
+        worker_class = AgentFrameworkWorker
+        control_node = OmegaConf.select(config, "actor_rollout_ref.rollout.custom.agent_framework.control_node_id")
+        if control_node:
+            from ray.util.scheduling_strategies import NodeAffinitySchedulingStrategy
+            worker_class = worker_class.options(scheduling_strategy=NodeAffinitySchedulingStrategy(
+                node_id=str(control_node), soft=False))
+        framework_worker = worker_class.remote(
             config=config,
             gateway_manager=gateway_manager,
             reward_loop_worker_handles=reward_loop_worker_handles,

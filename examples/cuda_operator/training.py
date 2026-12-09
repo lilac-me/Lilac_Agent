@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 
 
@@ -20,6 +21,11 @@ def validate_resources(config):
     batch = config["training"]["prompts_per_batch"] * config["training"]["rollouts_per_prompt"]
     if batch % (world // r["context_parallel"]):
         raise ValueError("Rollout batch must be divisible by the training data-parallel size")
+    if r.get("local_storage", False):
+        if not r.get("control_node_id") or len(set(r.get("node_ids", []))) != r.get("nnodes", 1):
+            raise ValueError("Local storage requires the control node and every training Ray node ID")
+        if r["control_node_id"] not in r["node_ids"]:
+            raise ValueError("Control node must belong to the training pool")
 
 
 def configure(config, env, flags):
@@ -29,6 +35,15 @@ def configure(config, env, flags):
     env.pop("VLLM_VERSION", None)
     env.update(NNODES=str(r.get("nnodes", 1)), PROJECT_NAME="Uni-Agent-CUDA",
                SERVED_MODEL_NAME="ua-cuda-qwen")
+    if r.get("local_storage", False):
+        env.update(UNI_AGENT_CONTROL_NODE_ID=r["control_node_id"],
+                   UNI_AGENT_TRAIN_NODE_IDS=json.dumps(r["node_ids"]),
+                   UNI_AGENT_PERSIST_CHECKPOINT_DIR=config["checkpoint_dir"] + "-gathered")
+        flags.extend([
+            "trainer.checkpoint_callback_class=examples.cuda_operator.checkpoint.GatherCheckpoint",
+            "++actor_rollout_ref.rollout.custom.agent_framework.control_node_id=" + r["control_node_id"],
+            "++actor_rollout_ref.rollout.custom.agent_framework.agent_runners.task.node_id=" + r["control_node_id"],
+        ])
     replacements = {
         "actor_rollout_ref.actor.veomni.chunk_gated_delta_rule_implementation": "fla",
         "actor_rollout_ref.actor.veomni.causal_conv1d_implementation": "fla",
@@ -79,6 +94,8 @@ def check_cluster(config):
         assigned = ray.get(refs, timeout=90)
         if len(set(assigned)) != nodes:
             raise ValueError("Training nodes were not placed on distinct machines")
+        if r.get("node_ids") and set(assigned) != set(r["node_ids"]):
+            raise ValueError("Ray assigned nodes outside the configured training pool")
     finally:
         for ref in refs:
             ray.cancel(ref, force=True)

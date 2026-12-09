@@ -101,6 +101,9 @@ def test_cuda_probe_checks_exact_actual_device_before_execution(device, monkeypa
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
     monkeypatch.setattr(torch.cuda, "get_device_name", lambda _: device)
+    capability = (8, 9) if device == "NVIDIA L20" else (9, 0)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _: capability)
+    monkeypatch.setenv("TORCH_CUDA_ARCH_LIST", "9.0" if device == "NVIDIA L20" else "8.9")
     monkeypatch.setattr(judge.shutil, "which", lambda _: "/test/tool")
     class Probe:
         def __add__(self, value):
@@ -110,6 +113,7 @@ def test_cuda_probe_checks_exact_actual_device_before_execution(device, monkeypa
     monkeypatch.setattr(torch, "ones", lambda *a, **kw: Probe())
     monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
     assert judge.verify_device(device) == device
+    assert judge.os.environ["TORCH_CUDA_ARCH_LIST"] == ".".join(map(str, capability))
     other = "NVIDIA L20" if device == "NVIDIA H20" else "NVIDIA H20"
     with pytest.raises(judge.InfrastructureError, match="platform assigned"):
         judge.verify_device(other)

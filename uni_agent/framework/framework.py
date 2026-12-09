@@ -49,6 +49,7 @@ class _RunnerConfig:
     max_concurrent_sessions: int
     trajectory_selection: str = "all"
     session_timeout_seconds: float | None = None
+    node_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.runner_fqn:
@@ -89,6 +90,7 @@ class _RunnerConfig:
                 max_concurrent_sessions=max_concurrent_sessions,
                 trajectory_selection=trajectory_selection,
                 session_timeout_seconds=session_timeout_seconds,
+                node_id=runner_cfg.get("node_id"),
             )
         except ValueError as exc:
             raise ValueError(f"agent_runners.{runner_name}: {exc}") from exc
@@ -908,7 +910,12 @@ class GatewayAgentFramework(AgentFramework):
                 if runner_config.dispatch_mode == "ray_task":
                     # Ray workers run only the runner. Gateway token truth,
                     # finalization, reward scoring, and TQ writes stay in parent.
-                    object_ref = _run_agent_runner_ray_task.remote(
+                    runner_task = _run_agent_runner_ray_task
+                    if runner_config.node_id:
+                        from ray.util.scheduling_strategies import NodeAffinitySchedulingStrategy
+                        runner_task = runner_task.options(scheduling_strategy=NodeAffinitySchedulingStrategy(
+                            node_id=runner_config.node_id, soft=False))
+                    object_ref = runner_task.remote(
                         runner_fqn=runner_config.runner_fqn,
                         runner_kwargs=runner_config.runner_kwargs,
                         raw_prompt=raw_prompt,
