@@ -1,0 +1,36 @@
+# Python 3.12, CUDA 13.x driver/toolkit, A100 SM80. Install in a fresh venv.
+# FlashAttention is the verl-provided torch 2.13 / cu130 binary wheel.
+--extra-index-url https://verl-project.github.io/verl-wheelhouse/cu130/torch2.13/simple/
+torch==2.13.0
+vllm==0.29.0
+transformers==5.12.1
+veomni==0.1.12
+# VeOmni 0.1.12 imports fla.modules.convolution, retained in this version.
+fla-core==0.5.2
+flash-linear-attention==0.5.2
+flash-attn==2.8.3+cute.split.d51a4a1
+liger-kernel==0.8.6
+ray[default]==2.60.0
+TransferQueue==0.1.11
+tensordict==0.10.0
+nvidia-cudnn-frontend==1.31.0
+nvidia-cusparselt-cu13==0.8.1
+cupy-cuda13x==14.0.1
+kernels==0.14.1
+datasets==2.21.0
+accelerate==1.16.0
+codetiming==1.4.0
+hydra-core==1.3.8
+pandas==3.0.6
+pyarrow==26.0.1
+peft==0.22.0
+pybind11==3.1.0
+pylatexenc==2.11
+torchdata==0.11.0
+wandb==0.31.3
+tensorboard==2.22.0
+mathruler==0.1.0
+qwen-vl-utils==0.0.14
+nvtx==0.2.15
+blobfile==4.0.0
+sentencepiece==0.2.3
