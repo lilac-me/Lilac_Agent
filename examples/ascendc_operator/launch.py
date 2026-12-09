@@ -1,4 +1,4 @@
-"""Render, preflight, submit or resume the Qwen dense AscendC training recipe."""
+"""Render, preflight, submit or resume Qwen operator training on NPU or CUDA."""
 from __future__ import annotations
 
 import argparse
@@ -22,12 +22,21 @@ def validate(config):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", config["job_id"]):
         raise ValueError("Invalid job ID")
     resource, training, agent = (config[key] for key in ("resources", "training", "agent"))
+    backend = resource.get("device", "npu")
+    nodes = resource.get("nnodes", 1)
+    if backend not in {"npu", "cuda"} or type(nodes) is not int or nodes < 1:
+        raise ValueError("Use npu/cuda and a positive integer nnodes")
+    if backend == "npu" and nodes != 1:
+        raise ValueError("The existing NPU recipe supports one node")
     devices = resource["train_devices"]
     if not devices or len(set(devices)) != len(devices) or any(type(d) is not int or d < 0 for d in devices):
         raise ValueError("Training devices must be unique physical device IDs")
     cp, tp = resource["context_parallel"], resource["tensor_parallel"]
     if any(type(n) is not int or n < 1 for n in (cp, tp)) or len(devices) % cp or len(devices) % tp:
         raise ValueError("Training device count must be divisible by CP and TP")
+    if backend == "cuda":
+        from examples.cuda_operator.training import validate_resources
+        validate_resources(config)
     if (training["max_prompt_tokens"] + training["max_response_tokens"] > training["context_tokens"]
             or training["context_tokens"] > 262144):
         raise ValueError("Token budgets exceed the validated 256K model window")
@@ -121,15 +130,19 @@ def preflight(config, *, live=False):
         import ray
         ray.init(address="auto", logging_level="ERROR")
         try:
-            count = len(config["resources"]["train_devices"])
-            if ray.available_resources().get("NPU", 0) < count:
-                raise ValueError("The requested training NPU pool is not free")
-            @ray.remote(num_cpus=0, resources={"NPU": count}, max_retries=0)
-            def assigned_devices():
-                return os.getenv("ASCEND_RT_VISIBLE_DEVICES", "").split(",")
-            assigned = ray.get(assigned_devices.remote(), timeout=90)
-            if set(assigned) != set(map(str, config["resources"]["train_devices"])):
-                raise ValueError("Ray assigned a different physical training device pool")
+            if config["resources"].get("device", "npu") == "cuda":
+                from examples.cuda_operator.training import check_cluster
+                check_cluster(config)
+            else:
+                count = len(config["resources"]["train_devices"])
+                if ray.available_resources().get("NPU", 0) < count:
+                    raise ValueError("The requested training NPU pool is not free")
+                @ray.remote(num_cpus=0, resources={"NPU": count}, max_retries=0)
+                def assigned_devices():
+                    return os.getenv("ASCEND_RT_VISIBLE_DEVICES", "").split(",")
+                assigned = ray.get(assigned_devices.remote(), timeout=90)
+                if set(assigned) != set(map(str, config["resources"]["train_devices"])):
+                    raise ValueError("Ray assigned a different physical training device pool")
         finally:
             ray.shutdown()
     return {"tasks": len(manifest["tasks"]), "rows": manifest["rows"], "split_by": manifest["split_by"],
@@ -192,6 +205,10 @@ def render(config, resume=None):
              "trainer.resume_mode=resume_path" if resume else "trainer.resume_mode=disable"]
     if resume:
         flags.append("trainer.resume_from_path=" + str(Path(resume).resolve()))
+    cuda = r.get("device", "npu") == "cuda"
+    if cuda:
+        from examples.cuda_operator.training import configure
+        env, flags = configure(config, env, flags)
     # Credentials are not serialized into the Ray runtime file.
     import yaml
     runtime = {"env_vars": env, "py_executable": config["python"]}
@@ -205,8 +222,9 @@ def render(config, resume=None):
               "import os, sys, yaml",
               "from pathlib import Path",
               "path=Path(sys.argv[1]); value=yaml.safe_load(path.read_text())",
-              "for key in ('PATH','PYTHONPATH','LD_LIBRARY_PATH','ASCEND_CUSTOM_OPP_PATH','ASCEND_HOME_PATH',"
-              "'ASCEND_OPP_PATH','ASCEND_TOOLKIT_HOME','ASCEND_AICPU_PATH','TBE_IMPL_PATH'):",
+              "for key in " + repr(("PATH", "PYTHONPATH", "LD_LIBRARY_PATH", "CUDA_HOME") if cuda else
+                  ("PATH", "PYTHONPATH", "LD_LIBRARY_PATH", "ASCEND_CUSTOM_OPP_PATH", "ASCEND_HOME_PATH",
+                   "ASCEND_OPP_PATH", "ASCEND_TOOLKIT_HOME", "ASCEND_AICPU_PATH", "TBE_IMPL_PATH")) + ":",
               "    if key in os.environ: value['env_vars'][key]=os.environ[key]",
               "temporary=path.with_suffix('.new'); temporary.write_text(yaml.safe_dump(value)); temporary.replace(path)",
               "PY",
@@ -215,7 +233,8 @@ def render(config, resume=None):
               '  ray() { while [[ $# -gt 0 && "$1" != -- ]]; do shift; done; shift; "$@" --cfg job; }',
               "else", "  ray() { if [[ $1 == job && $2 == submit ]]; then shift 2; command ray job submit --submission-id "
               + shlex.quote(config["job_id"]) + ' "$@"; else command ray "$@"; fi; }', "fi", "export -f ray",
-              "exec bash " + shlex.join(["examples/ascendc_operator/train_npu.sh", *flags])]
+              "exec bash " + shlex.join(["examples/cuda_operator/train_gpu.sh" if cuda else
+                                         "examples/ascendc_operator/train_npu.sh", *flags])]
     script = output / "launch.sh"; script.write_text("\n".join(lines)+"\n")
     (output / "resolved.json").write_text(json.dumps(resolved, indent=2))
     versions = {"python": sys.version, "packages": {}, "code": {}}

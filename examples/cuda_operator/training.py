@@ -1,0 +1,85 @@
+"""CUDA training selection and per-node checks; judge GPUs are a separate pool."""
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+
+def validate_resources(config):
+    r = config["resources"]
+    if r["train_devices"] != list(range(len(r["train_devices"]))):
+        raise ValueError("CUDA train_devices must enumerate the node-local visible pool from zero")
+    if not r.get("expected_device"):
+        raise ValueError("CUDA training requires expected_device")
+    if any("Ascend" in path for path in config.get("source_env", [])):
+        raise ValueError("CUDA training cannot source an Ascend environment")
+    for key in config.get("environment", {}):
+        if key.startswith(("ASCEND", "HCCL", "VLLM_ASCEND")) or key == "CUDA_VISIBLE_DEVICES":
+            raise ValueError("Ray owns CUDA device assignment; remove NPU/device-mask overrides")
+    world = len(r["train_devices"]) * r.get("nnodes", 1)
+    batch = config["training"]["prompts_per_batch"] * config["training"]["rollouts_per_prompt"]
+    if batch % (world // r["context_parallel"]):
+        raise ValueError("Rollout batch must be divisible by the training data-parallel size")
+
+
+def configure(config, env, flags):
+    r = config["resources"]
+    env = {k: v for k, v in env.items() if not k.startswith(("ASCEND", "HCCL", "VLLM_ASCEND"))}
+    # Version discovery belongs to the installed CUDA vLLM, not the NPU image.
+    env.pop("VLLM_VERSION", None)
+    env.update(NNODES=str(r.get("nnodes", 1)), PROJECT_NAME="Uni-Agent-CUDA",
+               SERVED_MODEL_NAME="ua-cuda-qwen")
+    replacements = {
+        "actor_rollout_ref.actor.veomni.chunk_gated_delta_rule_implementation": "fla",
+        "actor_rollout_ref.actor.veomni.causal_conv1d_implementation": "fla",
+        "actor_rollout_ref.rollout.agent.num_workers": str(
+            r.get("nnodes", 1) * len(r["train_devices"]) // r["tensor_parallel"]),
+    }
+    flags = [key + "=" + replacements.get(key, value) for key, value in
+             (flag.split("=", 1) for flag in flags)]
+    return env, flags
+
+
+def check_cluster(config):
+    """Reserve every requested node together, check hardware, paths and CUDA ops."""
+    import ray
+    from ray.util.placement_group import placement_group, remove_placement_group
+    from ray.util.scheduling_strategies import PlacementGroupSchedulingStrategy
+
+    r = config["resources"]
+    nodes, count = r.get("nnodes", 1), len(r["train_devices"])
+    manifest = Path(config["run_dir"], "dataset-manifest.json")
+    digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    group = placement_group([{"GPU": count}] * nodes, strategy="STRICT_SPREAD")
+    refs = []
+    try:
+        ray.get(group.ready(), timeout=90)
+
+        @ray.remote(num_cpus=0, num_gpus=count, max_retries=0)
+        def probe():
+            import torch
+            if torch.cuda.device_count() != count:
+                raise ValueError("CUDA node exposes the wrong device count")
+            for index in range(count):
+                if torch.cuda.get_device_name(index) != r["expected_device"]:
+                    raise ValueError("Wrong training GPU model: " + torch.cuda.get_device_name(index))
+                if (torch.ones(1, device=f"cuda:{index}") + 1).item() != 2:
+                    raise ValueError("CUDA device arithmetic failed")
+            if hashlib.sha256(manifest.read_bytes()).hexdigest() != digest:
+                raise ValueError("Nodes do not have the same prepared task manifest")
+            for path in (config["python"], config["model_path"], config["polar_root"],
+                         Path(config["run_dir"], "train.parquet")):
+                if not Path(path).exists():
+                    raise ValueError("Training path missing on a CUDA node: " + str(path))
+            return ray.get_runtime_context().get_node_id()
+
+        for index in range(nodes):
+            refs.append(probe.options(scheduling_strategy=PlacementGroupSchedulingStrategy(
+                placement_group=group, placement_group_bundle_index=index)).remote())
+        assigned = ray.get(refs, timeout=90)
+        if len(set(assigned)) != nodes:
+            raise ValueError("Training nodes were not placed on distinct machines")
+    finally:
+        for ref in refs:
+            ray.cancel(ref, force=True)
+        remove_placement_group(group)

@@ -19,7 +19,7 @@ flowchart LR
 
 ## 异构判题开发分支
 
-当前 `feat/npu-l20-judge` 在 0.2.0 上增加 **NPU 训练 + L20 CUDA C++ 判题**。这是待真卡验收的实验扩展；[部署、接口与验收范围](examples/cuda_operator/README.zh-CN.md)单独说明。下方 8 步成绩仍属于原 AscendC 实验。
+当前 `feat/a100-l20-cuda` 从 `feat/npu-l20-judge` 扩展 **A100 16 卡训推 + L20 4 卡 CUDA C++ 判题**。GPU 多节点入口与部署要求见 [纯 GPU 配置](examples/cuda_operator/A100-L20.zh-CN.md)。下方历史成绩仍属于原 AscendC 实验，不能作为本次 GPU 训练结果。
 
 ## 从这里开始
 

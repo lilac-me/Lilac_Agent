@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "require_all_tasks_qualified": true,
+  "job_id": "a100-l20-cuda-gelu-8steps",
+  "run_dir": "/shared/cuda/runs/a100-l20-gelu",
+  "model_path": "/shared/models/Qwen3.8-27B",
+  "python": "/shared/env/bin/python",
+  "uni_agent_root": "/shared/uni-agent",
+  "polar_root": "/shared/polar",
+  "checkpoint_dir": "/shared/cuda/checkpoints/a100-l20-gelu",
+  "source_env": [],
+  "environment": {},
+  "resources": {
+    "train_devices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "context_parallel": 4,
+    "tensor_parallel": 4,
+    "ray_address": "http://127.0.0.1:18465",
+    "device": "cuda",
+    "nnodes": 2,
+    "expected_device": "NVIDIA A100-SXM4-80GB"
+  },
+  "training": {
+    "steps": 8,
+    "prompts_per_batch": 3,
+    "rollouts_per_prompt": 4,
+    "max_prompt_tokens": 32768,
+    "max_response_tokens": 229376,
+    "context_tokens": 262144,
+    "rollout_memory_utilization": 0.55
+  },
+  "agent": {
+    "context_loading": "tools",
+    "max_output_tokens": 8192,
+    "max_turns": 120,
+    "generation_checks": 40,
+    "optimization_checks": 4,
+    "deduplicate_skills": true
+  },
+  "judge": {
+    "operator_backend": "cuda_cpp",
+    "device": "NVIDIA L20"
+  }
+}
