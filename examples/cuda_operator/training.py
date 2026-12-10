@@ -52,6 +52,11 @@ def configure(config, env, flags):
         "actor_rollout_ref.rollout.agent.num_workers": str(
             r.get("nnodes", 1) * len(r["train_devices"]) // r["tensor_parallel"]),
     }
+    recovery = config.get("initial_rollout_recovery")
+    if recovery:
+        env["UNI_AGENT_INITIAL_ROLLOUT_RECOVERY"] = str(Path(recovery).resolve())
+        replacements["++actor_rollout_ref.rollout.custom.agent_framework.framework_class_fqn"] = (
+            "examples.cuda_operator.recovery_framework.InitialBatchRecoveryFramework")
     flags = [key + "=" + replacements.get(key, value) for key, value in
              (flag.split("=", 1) for flag in flags)]
     return env, flags
