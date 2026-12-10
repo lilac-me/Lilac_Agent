@@ -1,0 +1,18 @@
+{
+  "job_id": "REPLACE_WITH_POWER_POOL_JOB_ID",
+  "merlin_run": "REPLACE_WITH_MERLIN_RUN_ID",
+  "bl_id": 3,
+  "bu_id": 47,
+  "idc": "yg",
+  "device": "NVIDIA L20",
+  "support_sha256": "REPLACE_WITH_VERIFIED_SUPPORT_ARCHIVE_SHA256",
+  "root": "/opt/tiger/lilac-judge-pool",
+  "identity": "/path/to/existing/ssh_identity",
+  "known_hosts": "/path/to/verified/known_hosts",
+  "slots": [
+    {"id": "0", "host": "REPLACE", "port": 22, "pod": "REPLACE_POD_0"},
+    {"id": "1", "host": "REPLACE", "port": 22, "pod": "REPLACE_POD_1"},
+    {"id": "2", "host": "REPLACE", "port": 22, "pod": "REPLACE_POD_2"},
+    {"id": "3", "host": "REPLACE", "port": 22, "pod": "REPLACE_POD_3"}
+  ]
+}

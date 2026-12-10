@@ -19,6 +19,10 @@ def supervise(run):
     env = dict(os.environ, UNI_AGENT_T2A_RUN=str(run))
     command = [sys.executable, "-u", str(Path(__file__).with_name("serve_queue.py")),
                str(state / "jobs"), str(state / "stop"), "--judge-cards", "1"]
+    site_path = os.environ.get("UNI_AGENT_PLATFORM_CONFIG")
+    if site_path and json.loads(Path(site_path).read_text()).get("resident_pool"):
+        command = [sys.executable, "-u", "-m", "examples.cuda_operator.resident_pool",
+                   str(state / "jobs"), str(state / "stop")]
     restarts = 0
     with lock, (state / "controller.log").open("a") as log:
         while not (state / "stop").exists():
