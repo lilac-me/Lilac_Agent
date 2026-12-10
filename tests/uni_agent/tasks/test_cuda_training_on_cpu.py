@@ -67,3 +67,13 @@ def test_gpu_batch_and_environment_rejected(config):
     config["source_env"] = ["/usr/local/Ascend/set_env.sh"]
     with pytest.raises(ValueError, match="Ascend"):
         launch.validate(config)
+
+
+def test_local_storage_pins_transfer_queue_to_control_node(config):
+    config["resources"].update(local_storage=True, control_node_id="head",
+                               node_ids=["head", "worker"])
+    with pytest.raises(ValueError, match="control_node_resource"):
+        launch.validate(config)
+    config["resources"]["control_node_resource"] = "node:192.0.2.1"
+    script = launch.render(config)
+    assert "++transfer_queue.backend.SimpleStorage.required_node_resource=node:192.0.2.1" in script.read_text()

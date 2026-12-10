@@ -28,6 +28,8 @@ def validate_resources(config):
             raise ValueError("Local storage requires the control node and every training Ray node ID")
         if r["control_node_id"] not in r["node_ids"]:
             raise ValueError("Control node must belong to the training pool")
+        if not isinstance(r.get("control_node_resource"), str) or not r["control_node_resource"]:
+            raise ValueError("Local storage requires a unique control_node_resource for TransferQueue")
 
 
 def configure(config, env, flags):
@@ -45,6 +47,9 @@ def configure(config, env, flags):
             "trainer.checkpoint_callback_class=examples.cuda_operator.checkpoint.GatherCheckpoint",
             "++actor_rollout_ref.rollout.custom.agent_framework.control_node_id=" + r["control_node_id"],
             "++actor_rollout_ref.rollout.custom.agent_framework.agent_runners.task.node_id=" + r["control_node_id"],
+            # TransferQueue 0.1.11 writes storage snapshots into the driver's
+            # local staging directory before the distributed FSDP collector.
+            "++transfer_queue.backend.SimpleStorage.required_node_resource=" + r["control_node_resource"],
         ])
     replacements = {
         "actor_rollout_ref.actor.veomni.chunk_gated_delta_rule_implementation": "fla",
@@ -69,6 +74,11 @@ def check_cluster(config):
     from ray.util.scheduling_strategies import PlacementGroupSchedulingStrategy
 
     r = config["resources"]
+    if r.get("local_storage", False):
+        eligible = [node["NodeID"] for node in ray.nodes() if node["Alive"] and
+                    node["Resources"].get(r["control_node_resource"], 0) > 0]
+        if eligible != [r["control_node_id"]]:
+            raise ValueError("TransferQueue resource must select only the configured control node")
     nodes, count = r.get("nnodes", 1), len(r["train_devices"])
     manifest = Path(config["run_dir"], "dataset-manifest.json")
     digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
